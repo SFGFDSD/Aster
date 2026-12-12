@@ -38,8 +38,24 @@ sha256sum "$WORK/kernel.bin" "$WORK/aster" "$WORK/aster.raw"
 
 - `tools/base_runtime.py` 先对旧版前 601,448 个逻辑扇区做固定 SHA-256 比较，只提取系统区到新树。`Makefile` 生成 `kernel.elf`、`kernel.bin`，用 `-fmacro-prefix-map` 消除 lwIP 断言中的绝对 WORK 路径。`apps` 重编桌面、WebKit 接口和 GStreamer 声卡接收器。`skies.py` 计算程序壁纸，更新桌面文件、预览和字表。所有图像来自本地绘制代码或基线的已有资源。
 - `tools/disk.py` 用自研 `kernel/boot.asm`、新内核、只读运行时与空的个人区构造 `aster.raw`。`qemu-img` 转动态 VDI，逐逻辑扇区 compare 和容器检查，`tools/vm.py` 生成相对路径 XML。`verify.py` 独立核验。`WORK` 下的 `Aster.vdi` 和 `Aster.vbox` 是一组。不要直接启动它们，先复制整组。
-- 参考哈希：内核 `e60ab19a1b4985e2642aa3ea2e175dc4150091988770ba8ab428e38710d2f476`，桌面 `74fe77d8f692b6b28b827c1e133c436e8c6620436fc00a6a9866c7d767d374f2`，raw `e74a3058449190842ab28b15b092759724e58f03936ee6e127892eeef4848d7f`。`SOURCE_DATE_EPOCH` 固定系统项时间而不改 RTC。
+- `SOURCE_DATE_EPOCH` 固定系统项时间而不改 RTC。
 - 相同逻辑盘也会因新生成的 VDI UUID、机器标识和 MAC 令 `.vdi/.vbox` **整文件**哈希不同。不要手动抄 UUID。自建盘配套使用自己的 `SYSTEM.id`、`SHA256SUMS`。要比较参考内容可以执行 `cmp docs/CONTENTS.tsv "$WORK/contents.tsv"` 和 `cmp docs/SYSTEM.id "$WORK/SYSTEM.id"`，不同编译环境并不保证字节复现。
+
+### 只对照这次修复后的参考构建
+
+在同一终端、上述路线 A 完成后执行。以下是从交接源码重新构建并和制盘目录逐字节核对的产物，**不是**前一轮未持久化 IndexedDB 的内核或桌面。`aster.raw` 是整块逻辑盘，不是 `.vdi` 容器。若有差异，保留两套结果，检查依赖、工具链及 `SYSTEM.id`，不要把自建盘当成验证过的附件。
+
+```bash
+(
+  cd "$WORK"
+  sha256sum -c - <<'ASTER_REFERENCE'
+4d42795acce036001f3b0b609006fdea077cb0e00538a5237b6f5cdfe12bd51a  kernel.bin
+dd0bf8c4a0fca8b8ded7289c41552293574292a7c5ee5233ea9051c128dfc580  aster
+45e45d2e03fdbc3195aef19d528f705ee350d9530100bc95d478d08b89933fd4  libgstastersink.so
+5ccd80ac1c6ffb964dba49864280d60da1dcc90518ae760cfc1e2254c7088b5a  aster.raw
+ASTER_REFERENCE
+)
+```
 
 ## 路线 B · 自行组装运行库，不依赖 0.8 盘
 
@@ -70,7 +86,7 @@ bash tools/build.sh all 2>&1 | tee "$WORK/build.log"
 
 ## 复测顺序
 
-每个测试都要用全新输出目录，完成后先读日志再看截图。`WORK` 既指构建目录也给故障测试提供目标对象，不能只拿一份旧内核凑。建议串行运行，临时路径尽量短（Unix monitor 套接字有路径长度限制）。
+每个测试都要用全新输出目录，完成后先读日志再看截图。`WORK` 既指构建目录也给故障测试提供目标对象，不能只拿一份旧内核凑。建议串行运行，临时路径尽量短（Unix monitor 套接字有路径长度限制）。下面是分项命令，不是预期全绿的脚本。若启用了 `set -e`，严格音频对照失败会中止命令串；保留退出码与录音，单独继续其余独立试验。只在前置步骤通过后才运行依赖它的测试。
 
 ```bash
 export TMPDIR="$WORK"
