@@ -5,17 +5,25 @@
 * `artwork/pinyin.tsv` 从 Unicode 17.0.0 Unihan.zip 的 `kMandarin` 派生，Unicode License V3，见 `Unicode-LICENSE.txt`。原压缩包 SHA-256 `f7a48b2b545acfaa77b2d607ae28747404ce02baefee16396c5d2d7a8ef34b5e`；在独立源码副本运行 `python3 tools/pinyin_table.py Unihan.zip` 可再生拼音表。候选排序和短语由本项目定义。
 * 允许按相应第三方条款替换库、重新链接和为调试自有修改而逆向研究；系统没有签名锁定。换库请重建所有辅助进程、更新依赖和许可表，重新检查清洁镜像。请循各条款取得完整对应源码（含发行版补丁、构建脚本等），不要只贴索引网址。
 
-**分发检查仍有未结项。** 交付为私下开发预览，未打包所有 Debian/Mesa 对应源归档；清单和许可文本不等于已经完成公共再分发义务。公开发布前需按实际二进制补齐可用的对应源码交付、核实许可证/字库/编解码和地区专利事项，并由权利人确定 Aster 原创部分的授权。此文不替作者选择新的开源许可证。
+## 对应源档与复核
 
-## 离线核对与对应源包清单
+**不要用下载网址代替对应源包。** 随本开发预览另备 `Aster-0.9.0-dev.1-ThirdPartySources.7z`。完整解压后的 `Upstream/sources/` 是 **369 个文件、620,527,251 B**，包含 109 套固定版本的 Debian `.dsc` 及索引所列的每个构成文件（上游代码、发行版补丁、签名等），以及独立的 `mesa_22.3.6.orig.tar.gz` 和 `Unihan.zip`。另带与本项目 Source 相同的 lwIP 源码、授权文本和组件表。不要将应用源码和发布附件推入同一 Git 历史。只试用虚拟机不必另行解压此包。
 
-在完整的 Source 源码目录中：
+- `archive.tsv` 钉住这 369 项的源名称、版本、长度、文件名、SHA-256 和取得时的来源。不同包可以来自同一套源码。**Mesa 有两种**：软件渲染器从 22.3.6 构建，Debian 库另有自己的 `mesa` 版本。不要互相替换。
+- `Upstream/indexes/` 和 `indexes.tsv`：保留这次实际使用的 trixie（2026-11-21 UTC）和 trixie-security（2026-12-12 UTC）`InRelease`、`main/source/Sources.xz`。它们是**历史档案**，不宜当实时软件更新源。以后安全索引可能过期，不能因此关闭主机的软件更新校验。请独立取得可信的历史发行版密钥环。
+- 文件可直接离线查阅。若需替换动态库或重新链接，参照配套 Source 的 `docs/BUILD.md`，结合 `tools/runtime.py`、`tools/build.sh`、`packages.tsv` 和各自的 `debian/rules`。不要在个人系统以特权身份执行第三方构建脚本。未逐包独立重编，没有为所有二进制证明构建可复现。
+
+在可信的 Source 根目录中（另需 `sqv`、`debian-archive-keyring` 才能运行 `signed`）：
 
 ```sh
 python3 tools/provenance.py --disk /path/to/clean/Aster.vdi --plan /new/path/sources.tsv
-python3 tools/provenance.py --audit /path/to/source-depot
+python3 tools/depot.py check /path/to/Upstream/sources
+python3 tools/depot.py signed /path/to/Upstream/sources /path/to/Upstream/indexes
+(cd /path/to/Upstream && sha256sum -c SHA256SUMS)
 ```
 
-第一条比对 `docs/CONTENTS.tsv`、273 个非目录文件的归属和 144 个组件，输出 111 个去重的源版本及获取办法，另含已随包分发的 lwIP。`files.tsv` 中 Aster 表示本项目内容或生成的系统配置；复合项中的 Debian-notices 代表许可汇编。清单没有自动下载或运行外部代码。普通用户不需要建立源包库。
+第一条核对 `docs/CONTENTS.tsv` 的 273 个非目录文件、144 个组件与 111 个去重的源版本（另有捆绑的 lwIP），给出获取清单。`provenance.py --audit DIR` 独立检查 `.dsc` 里的 SHA-256 和长度；`depot.py check` 再比对本批锁定的**每个文件**，包括 `.dsc` 本身。`signed` 另经本机 `sqv` 核验两份 Debian InRelease 签名，对照 Sources 索引和 367 份归档的路径、大小与哈希。两个独立输入只按项目基准哈希核对，**没有声称**它们受这两份索引签名覆盖。签名链本身不是对每个上传人的单独验签。
 
-分发准备时在独立 Debian 构建机的空目录开启正确的、带签名验证的 deb-src 索引；逐条审核输出，用 `apt-get source --download-only 源包=清单内的确切源版本` 获取完整 `.dsc`、上游归档、Debian 补丁等，不要用“最新版”代替清单版本。普通镜像没有对应版本时，从清单指向的 Debian Snapshot 取得该版本源文件并独立核实签名与索引。Mesa、Unihan 按指定原始包名放在同目录，检查脚本中的固定 SHA-256。`--audit` 校验本地库的版本、文件、长度和 `.dsc` SHA-256 清单；缺项即非零退出。它**不验证签名或许可合规**，需另核对签名、构建依赖、授权文本与所有补丁，确认可在提供二进制的同一处提供完整对应来源。不能只给出这些命令或让下载者自行补全作为公共发布的合规方案。
+如只剩 Source，可在允许联网时显式执行 `python3 tools/depot.py fetch NEW_DIR --download` 取锁定版本（约 621 MB，**非安装步骤**）。镜像迁移、重定向或任何校验不符时会停报缺项；不可拿新版替代，按 `packages.tsv` 的 Snapshot 索引另取同名同哈希原件，再查 `depot.py check`。该命令不恢复历史签名索引；优先保存完整的 `ThirdPartySources.7z`。
+
+**分发检查仍有未结项。** 实物归档和校验不是法律意见。此批仅交私下开发预览；公开托管前还须复核二进制与源档、各组件许可条款、动态重链接、字库、编解码和当地专利事项、源码可用期限与托管方式，且由权利人确定 Aster 原创部分的授权。请让源码与相应二进制在同一位置可取得。此文不替作者选择新的开源许可证。

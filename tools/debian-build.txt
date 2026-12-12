@@ -48,5 +48,4 @@ seabios
 7zip
 zip
 libwebp-dev
-
 openssl

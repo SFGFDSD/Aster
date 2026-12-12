@@ -1,0 +1,5 @@
+sha256	bytes	file	url
+897967626bb7c7c9c41f55e9a97a6d6e03541134b3d3527afb2ab28671a32392	43409	trixie-security.InRelease	https://deb.debian.org/debian-security/dists/trixie-security/InRelease
+ea1ce9a136211e37e3ab7f792f7946ee5e7360aa4a19bc430e171d0f6e8b0406	277232	trixie-security.Sources.xz	https://deb.debian.org/debian-security/dists/trixie-security/main/source/by-hash/SHA256/ea1ce9a136211e37e3ab7f792f7946ee5e7360aa4a19bc430e171d0f6e8b0406
+bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870	140420	trixie.InRelease	https://deb.debian.org/debian/dists/trixie/InRelease
+b449439c113900c8607c1005f7a1ec0704d0f3b7376ba312b2150c79e4e4e06c	10538456	trixie.Sources.xz	https://deb.debian.org/debian/dists/trixie/main/source/by-hash/SHA256/b449439c113900c8607c1005f7a1ec0704d0f3b7376ba312b2150c79e4e4e06c

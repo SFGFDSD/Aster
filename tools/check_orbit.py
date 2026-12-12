@@ -115,16 +115,16 @@ def capture(file, output=None):
     return np.frombuffer(raw, "<i2").reshape(-1, 2).astype(float)
 
 
-def offset(a, b):
+def offset(a, b, rate=RATE):
     # Find an offset once, using the left channel for one second starting at
     # capture frame 16384. Search +/-8192 frames in the reference via FFT.
     start, delta = 16384, 8192
-    x = a[start : start + RATE, 0]
-    y = b[start - delta : start + RATE + delta, 0]
+    x = a[start : start + rate, 0]
+    y = b[start - delta : start + rate + delta, 0]
     n = 1 << (len(x) + len(y) - 1).bit_length()
     xy = np.fft.irfft(np.conj(np.fft.rfft(x, n)) * np.fft.rfft(y, n), n)[: 2 * delta + 1]
     energy = np.r_[0.0, np.cumsum(y * y)]
-    norm = np.sqrt(np.sum(x * x) * (energy[RATE:] - energy[:-RATE]))
+    norm = np.sqrt(np.sum(x * x) * (energy[rate:] - energy[:-rate]))
     check(norm.min() > 0, "silence in alignment interval")
     return int(np.argmax(xy / norm)) - delta
 
