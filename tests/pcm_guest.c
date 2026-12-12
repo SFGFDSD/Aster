@@ -24,7 +24,7 @@ static int triangle(int sample, int hz) {
 static int16_t block[2][4800][2];
 __attribute__((force_align_arg_pointer)) void _start(void) {
     Info hw;
-    if (call(AS_INFO, (long)&hw, 0, 0) || !hw.pcm || hw.played) {
+    if (call(AS_QUERY, (long)&hw, sizeof hw, ASTER_INFO_VERSION) || !hw.pcm || hw.played) {
         log("[pcm-test] FAIL: need idle AC97");
         stop();
     }
@@ -45,7 +45,7 @@ __attribute__((force_align_arg_pointer)) void _start(void) {
     /* Let the emulated device and host audio driver drain before ACPI S5. */
     long delay[2] = {1, 0};
     call(SYS_nanosleep, (long)delay, 0, 0);
-    if (call(AS_INFO, (long)&hw, 0, 0) || hw.played != 115200)
+    if (call(AS_QUERY, (long)&hw, sizeof hw, ASTER_INFO_VERSION) || hw.played != 115200)
         log("[pcm-test] FAIL: frame counter");
     else
         log("[pcm-test] PASS: guest submitted 115200 stereo frames");
