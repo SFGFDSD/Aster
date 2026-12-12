@@ -1,0 +1,26 @@
+# Aster: source only. Never commit VMs, histories, traces, guest recordings or local artifacts.
+*.vdi
+*.vbox
+*.vbox-prev
+*.iso
+*.vmdk
+*.raw
+*.qcow2
+*.sav
+Snapshots/
+*.wav
+*.mkv
+*.log
+*.ppm
+*.elf
+*.o
+*.pyc
+*.part
+__pycache__/
+.cache/
+.venv/
+.ruff_cache/
+node_modules/
+out/
+release/
+Evidence/
