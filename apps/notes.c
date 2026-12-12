@@ -110,7 +110,7 @@ static int writefile(const char *path, int overwrite) {
     if (hexmode)
         return 0;
     struct stat s;
-    int exists = !stat(dest, &s);
+    int exists = !stat(dest, &s), unchanged = 0;
     if (!overwrite) {
         int is_src = EQ(dest, opened);
         int conflict = exists && !is_src;
@@ -121,6 +121,9 @@ static int writefile(const char *path, int overwrite) {
                 gsize n;
                 conflict = !g_file_get_contents(dest, &bytes, &n, NULL) ||
                            crc32(0, (uint8_t *)bytes, n) != original_crc;
+                /* Undo and a replacement by identical text do not modify
+                 * the file. Do not rewrite it (or its parent) just for Save. */
+                unchanged = !conflict && n == strlen(body.value) && !memcmp(bytes, body.value, n);
                 g_free(bytes);
             }
         }
@@ -130,7 +133,7 @@ static int writefile(const char *path, int overwrite) {
             return 0;
         }
     }
-    if (!store(dest, body.value, strlen(body.value))) {
+    if (hw.fs_health || !(unchanged ? commit() : store(dest, body.value, strlen(body.value)))) {
         int reason = errno;
         toast(hw.fs_health || reason == EROFS             ? "个人卷只读 · 请先备份"
               : reason == EIO                             ? "写入状态不确定 · 已停写，请关机核验"
@@ -143,7 +146,9 @@ static int writefile(const char *path, int overwrite) {
     edited = nextdraft = 0;
     int cleared = draft_blocked ? 0 : (unlink(CFG "/Draft") ? errno == ENOENT : commit());
     files_refresh();
-    toast(cleared ? "已保存到个人卷" : "正文已保存 · 旧草稿未能清理");
+    toast(!cleared    ? "正文已核对 · 旧草稿未能清理"
+          : unchanged ? "内容未变 · 保留修改时间"
+                      : "已保存到个人卷");
     return 1;
 }
 int note_save(void) {
@@ -176,6 +181,9 @@ int note_save(void) {
         return 1;
     return writefile(dest, 0);
 }
+int note_pending(void) {
+    return windows[NOTES].live && edited;
+}
 int note_close(void) {
     if (!windows[NOTES].live || !edited)
         return 1;
@@ -185,7 +193,7 @@ int note_close(void) {
         if (draft(0))
             ask(NOTES, N_CANCEL, 0, "文档尚未保存", "保留草稿并关闭，或按取消继续编辑。", "保留草稿");
         else
-            toast("保存失败 · 窗口已保留");
+            toast("保存失败 · 窗口已保留，请先复制内容或清理空间");
     }
     return 0;
 }
@@ -195,11 +203,15 @@ void note_open(const char *path) {
         pick_editor(&body);
         return;
     }
+    if (!path && hw.fs_health) {
+        toast("个人卷已停写 · 暂不能新建便笺");
+        return;
+    }
     if (!note_close())
         return;
     // An unrelated file opened first after an interruption must not silently
     // take over the sole draft slot. Reopen a pending draft before other edits.
-    if (!windows[NOTES].live && !draft_blocked && !access(CFG "/Draft", F_OK)) {
+    if (!hw.fs_health && !windows[NOTES].live && !draft_blocked && !access(CFG "/Draft", F_OK)) {
         reset();
         if (draft(1)) {
             show(NOTES);
@@ -308,6 +320,18 @@ void note_act(int a, int k) {
         zoom = CLAMP(zoom + k, 11, 25);
         return;
     }
+    if (a == N_ABANDON && note_pending()) {
+        /* Only the explicit context-menu action may discard in-memory edits.
+         * Retain any earlier on-disk draft, even if a new write failed. */
+        ask(NOTES, N_CANCEL, 0, "放弃未保存的更改？",
+            "当前窗口将关闭，未保存的内容会丢失。不会删除原文件或旧草稿。", "放弃并关闭");
+        return;
+    }
+    if (hw.fs_health && (a == N_NAME || a == N_SAVE || a == N_AS || a == N_NEW || a == N_CONFIRM ||
+                         a == N_UNDO || a == N_REDO)) {
+        toast("个人卷只读 · 仅能查找和复制");
+        return;
+    }
     if (a == N_CANCEL) {
         edited = 0;
         close_win(NOTES);
@@ -321,10 +345,14 @@ void note_act(int a, int k) {
         return;
     }
     if (a == N_FIND) {
-        ask(NOTES, N_REPLACE, 0, hexmode ? "在预览中查找" : "查找与替换",
-            hexmode ? "输入可见的十六进制字节或偏移量。" : "从光标向后查找，替换栏为空时只查找。", "下一个");
+        int ro = hexmode || hw.fs_health;
+        ask(NOTES, N_REPLACE, 0, ro ? "在预览中查找" : "查找与替换",
+            hexmode ? "输入可见的十六进制字节或偏移量。"
+            : ro    ? "只读 · 从光标向后查找。"
+                    : "从光标向后查找，替换栏为空时只查找。",
+            "下一个");
         askfield("查找", query);
-        if (!hexmode)
+        if (!ro)
             askfield("替换为（仅替换一处）", "");
         return;
     }
@@ -340,7 +368,7 @@ void note_act(int a, int k) {
             return;
         }
         int off = match - body.value, n = strlen(query), m = strlen(ARG(1));
-        if (m && !hexmode) {
+        if (m && !hexmode && !hw.fs_health) {
             if (strlen(body.value) + m - n >= sizeof body.value) {
                 toast("替换后将超出 65,535 字节 · 原文未变");
                 return;
@@ -411,7 +439,7 @@ void note_key(guint sym) {
             return;
         }
     }
-    if (hexmode && sym == GDK_KEY_Tab)
+    if ((hexmode || hw.fs_health) && sym == GDK_KEY_Tab)
         return;
     if (sym == GDK_KEY_Tab || ((sym == GDK_KEY_Return) && editing == &title)) {
         pick_editor(editing == &body ? &title : &body);
@@ -430,8 +458,11 @@ void note_key(guint sym) {
         cursor(p);
         return;
     }
-    if (hexmode && !(ctrl && (sym == 'a' || sym == 'c')))
+    if ((hexmode || hw.fs_health) && !(ctrl && (sym == 'a' || sym == 'c'))) {
+        if (hw.fs_health && gdk_keyval_to_unicode(sym))
+            toast("个人卷只读 · 仅能查找和复制");
         return;
+    }
     if (editing == &title) {
         if (edit_key(&title, sym, ctrl, 0))
             change();
@@ -452,13 +483,17 @@ void note_key(guint sym) {
 }
 void paint_notes(Win *w) {
     int x = w->x, y = w->y + CAPTION, W = w->w, b = w->y + w->h;
-    STR(w->title, hexmode ? "原始字节 · 只读" : edited ? "便笺   /   尚未保存" : "便笺");
+    int ro = hexmode || hw.fs_health;
+    STR(w->title, hexmode ? "原始字节 · 只读" : edited ? "便笺   /   尚未保存" : ro ? "便笺 · 只读" : "便笺");
     int a = x + W - 184;
-    button(N_NEW, 0, "新建", x + 13, y + 10, 64, 34, 0);
-    if (hexmode) {
+    if (hw.fs_health)
+        button(S_CHECK, 4, "恢复", x + 13, y + 10, 64, 34, 0);
+    else
+        button(N_NEW, 0, "新建", x + 13, y + 10, 64, 34, 0);
+    if (ro) {
         label(title.value, x + 94, y + 27, W - 244, 14, 1, INK, -1);
         tool(N_FIND, 0, 7, x + W - 145, y + 11, 31, 0);
-        label("只读 · HEX", x + W - 105, y + 27, 89, 13, 1, ACCENT, 1);
+        label(hexmode ? "只读 · HEX" : "只读 · UTF-8", x + W - 105, y + 27, 89, 13, 1, ACCENT, 1);
     } else {
         edit_field(&title, x + 86, y + 10, W - 278, 34, N_NAME, 0, "文件名");
         tool(N_FIND, 0, 7, a, y + 11, 31, 0);
@@ -500,7 +535,7 @@ void paint_notes(Win *w) {
     color(INK, 1);
     cairo_move_to(cr, x + 23, top_y - scroll);
     pango_cairo_show_layout(cr, page);
-    if (editing == &body && !body.select && !hexmode)
+    if (editing == &body && !body.select && !ro)
         rect(x + 23 + cur_x, top_y + cur_y - scroll, 2, caret.height / PANGO_SCALE, 0, ACCENT, 1);
     ENDCLIP;
     if (h > body_height)
@@ -509,6 +544,8 @@ void paint_notes(Win *w) {
     char s[220];
     if (hexmode)
         STR(s, "只读预览前 12 KiB · 大文件或非 UTF-8");
+    else if (hw.fs_health)
+        STR(s, "个人卷停写 · 可查找或全选复制");
     else
         FMT(s, "UTF-8    ·    %lu B    ·    %s", strlen(body.value),
             edited ? (nextdraft  ? "编辑中"
@@ -516,7 +553,7 @@ void paint_notes(Win *w) {
                                  : "未写入草稿")
                    : "已就绪");
     label(s, x + 17, b - 19, W - 200, 12, 0, DIM, -1);
-    if (!hexmode) {
+    if (!ro) {
         tool(N_UNDO, 0, 4, x + W - 172, b - 35, 30, 0);
         tool(N_REDO, 0, 5, x + W - 136, b - 35, 30, 0);
     }

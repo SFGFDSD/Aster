@@ -51,14 +51,17 @@ void edit_set(Editor *ed, const char *s, int all) {
     ed->select = all;
     ed->offset = 0;
 }
-static void insert(Editor *ed, const char *s) {
+static int insert(Editor *ed, const char *s) {
     int n = strlen(s);
-    if (n + strlen(ed->value) >= sizeof ed->value)
-        return;
+    if (n + strlen(ed->value) >= sizeof ed->value) {
+        toast("输入内容超出 65,535 字节 · 本次输入未写入");
+        return 0;
+    }
     char *p = ed->value + ed->cursor;
     memmove(p + n, p, strlen(p) + 1);
     memcpy(p, s, n);
     ed->cursor += n;
+    return n != 0;
 }
 int edit_key(Editor *ed, guint sym, int ct, int multiline) {
     char *b = ed->value;
@@ -80,14 +83,14 @@ int edit_key(Editor *ed, guint sym, int ct, int multiline) {
             return 0;
         }
         if (sym == 'v' || sym == 'V') {
-            if (ed->select)
-                edit_set(ed, "", 0);
             char *value = g_strdup(clipboard);
             if (!multiline)
                 value[strcspn(value, "\r\n")] = 0;
-            insert(ed, value);
+            if (*value && ed->select)
+                edit_set(ed, "", 0);
+            int changed = insert(ed, value);
             g_free(value);
-            return 1;
+            return changed;
         }
         return 0;
     }
@@ -130,8 +133,7 @@ int edit_key(Editor *ed, guint sym, int ct, int multiline) {
         return 0;
     char encoded[8] = {0};
     g_unichar_to_utf8(ch, encoded);
-    insert(ed, encoded);
-    return 1;
+    return insert(ed, encoded);
 }
 void edit_draw(Editor *ed, int x, int y, int w, int size) {
     int pos = CLAMP(ed->cursor, 0, (int)strlen(ed->value));
@@ -1076,10 +1078,17 @@ static void right(Region q) {
         web_context(i, q.a, q.k);
     else if (kind(i) == NOTES) {
         popup(i, 196);
-        entry(N_SAVE, 0, "保存    Ctrl + S");
-        entry(N_AS, 0, "另存为…");
-        entry(N_FIND, 0, "查找 / 替换");
-        entry(N_UNDO, 0, "撤销");
+        if (!hw.fs_health) {
+            entry(N_SAVE, 0, "保存    Ctrl + S");
+            entry(N_AS, 0, "另存为…");
+        }
+        entry(N_FIND, 0, hw.fs_health ? "查找" : "查找 / 替换");
+        if (!hw.fs_health)
+            entry(N_UNDO, 0, "撤销");
+        if (note_pending()) {
+            separator();
+            entry(N_ABANDON, 0, "放弃未保存的更改…");
+        }
     } else {
         popup(-1, 183);
         entry(LAUNCH, STATUS, "系统设置");

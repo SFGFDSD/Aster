@@ -324,6 +324,7 @@ enum {
     N_DRAFT,
     N_ALL,
     N_WALL,
+    N_ABANDON,
     S0 = 200,
     S_PAGE,
     S_TOGGLE,
@@ -541,6 +542,7 @@ void find_id(uint64_t, char *, int);
 void note_open(const char *);
 int note_save(void);
 int note_close(void);
+int note_pending(void);
 void paint_notes(Win *);
 void paint_photo(Win *);
 void note_act(int, int);

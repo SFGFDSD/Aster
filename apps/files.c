@@ -956,8 +956,12 @@ void paint_files(int id) {
         STR(b, "只读保护 · 查看恢复");
     else
         FMT(b, "可用 %s", tmp);
-    rect(x + 16, y + H - 48, 135, 5, 2, LINE, 1);
-    rect(x + 16, y + H - 48, MAX(2, (int)(135LL * hw.fs_alloc / MAX(1, hw.fs_max))), 5, 2, ACCENT, 1);
+    if (hw.fs_health != 2) {
+        rect(x + 16, y + H - 48, 135, 5, 2, LINE, 1);
+        int used = 135LL * hw.fs_alloc / MAX(1, hw.fs_max);
+        if (used)
+            rect(x + 16, y + H - 48, used, 5, 2, ACCENT, 1);
+    }
     label(b, x + 16, y + H - 24, 147, 12, 0, DIM, -1);
     add_hit(S_CHECK, 4, x + 10, y + H - 59, 150, 53);
     int a = x + 181, width = W - 195;
@@ -997,7 +1001,10 @@ void paint_files(int id) {
             }
         }
     }
-    button(F_NEW, 0, "新建", a, y + 54, 66, 31, 1);
+    if (hw.fs_health)
+        button(S_CHECK, 4, "恢复", a, y + 54, 66, 31, 1);
+    else
+        button(F_NEW, 0, "新建", a, y + 54, 66, 31, 1);
     tool(F_SEARCH, 0, 7, a + 74, y + 54, 31, 0);
     tool(F_REFRESH, 0, 6, a + 109, y + 54, 31, 0);
     tool(F_MORE, 0, 8, a + 144, y + 54, 31, 0);
@@ -1015,6 +1022,17 @@ void paint_files(int id) {
                 rect(k, q, i ? 3 : 17, i ? 15 : 2, 1, i == f->view ? ACCENT : DIM, 1);
             }
         add_hit(F_VIEW, i, z, y + 54, 34, 31);
+    }
+    /* The virtual Documents mount point can still exist when neither root
+     * is readable. Its empty backing directory is NOT an empty user volume.
+     * Never present a stale search result or a zero count as the user's data. */
+    if (hw.fs_health == 2 && (f->global || under(f->path, DOCS))) {
+        int mid = y + 96 + (H - 137) / 2;
+        label("无法读取个人卷", a, mid - 36, width, 17, 1, DANGER, 0);
+        label("已停止写入。目录内容未知，请保留完整副本。", a, mid, width, 13, 0, INK, 0);
+        button(S_CHECK, 4, "查看恢复步骤", a + (width - 146) / 2, mid + 24, 146, 34, 1);
+        label("存储异常  /  无法统计", a + 6, y + H - 19, width - 15, 12, 1, DANGER, -1);
+        return;
     }
     drawlist(id, f, a, y + 96, width - 4, H - 137);
     int sel = selected(f);
