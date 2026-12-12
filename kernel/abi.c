@@ -143,24 +143,54 @@ static int unhandled(u64 n, u64 a, u64 b, u64 c) {
         logk("[%d] ENOSYS %lu (%p,%p,%p)\n", cur->tid, n, a, b, c);
     return -ENOSYS;
 }
-static int copy_sys(int op, int infd, i64 *inoff, int outfd, i64 *outoff, size_t count) {
+/* File-to-file path only. The staging page is kernel-owned; it cannot go
+ * through the user I/O entry point, which rejects non-user addresses. In
+ * particular libstdc++ uses sendfile when copying a WebKit Blob to disk. */
+static i64 copy_sys(int infd, i64 *inoff, int outfd, i64 *outoff, u64 count) {
+    Desc *src = fdget(infd), *dst = fdget(outfd);
+    if (!src || !dst || (src->flags & O_ACCMODE) == O_WRONLY || (dst->flags & O_ACCMODE) == O_RDONLY)
+        return -EBADF;
+    if (src->type != D_FILE || dst->type != D_FILE || !src->file || !dst->file || !S_ISREG(src->file->mode) ||
+        !S_ISREG(dst->file->mode) || src->file->kind != N_REG || dst->file->kind != N_REG ||
+        (dst->flags & O_APPEND) || src == dst)
+        return -EINVAL;
+    if ((inoff && !USER_OK(inoff, sizeof *inoff)) || (outoff && !USER_OK(outoff, sizeof *outoff)))
+        return -EFAULT;
+    i64 a = inoff ? *inoff : src->pos, b = outoff ? *outoff : dst->pos;
+    if (a < 0 || b < 0)
+        return -EINVAL;
+    if ((u64)a >= src->file->len || !count)
+        return 0;
+    count = min(min(count, src->file->len - a), 0x7ffff000UL);
+    if (src->file == dst->file && (u64)(a > b ? a - b : b - a) < count)
+        return -EINVAL;
     u8 tmp[4096];
-    size_t sent = 0;
+    u64 sent = 0;
     while (sent < count) {
-        int r = transfer(infd, 0, tmp, min(sizeof tmp, count - sent), inoff ? *inoff : -1);
-        if (r <= 0)
-            return sent ? (int)sent : r;
-        int w = transfer(outfd, 1, tmp, r, outoff ? *outoff : -1);
-        if (w <= 0)
-            return sent ? (int)sent : w;
-        if (inoff)
-            *inoff += w;
-        if (outoff)
-            *outoff += w;
+        i64 r = nread(src->file, a + sent, tmp, min(sizeof tmp, count - sent));
+        if (r <= 0) {
+            if (!sent)
+                return r;
+            break;
+        }
+        i64 w = nwrite(dst->file, b + sent, tmp, r);
+        if (w <= 0) {
+            if (!sent)
+                return w;
+            break;
+        }
         sent += w;
         if (w < r)
             break;
     }
+    if (inoff)
+        *inoff = a + sent;
+    else
+        src->pos = a + sent;
+    if (outoff)
+        *outoff = b + sent;
+    else
+        dst->pos = b + sent;
     return sent;
 }
 /* Only local, non-realtime thread scheduling is supported. A fixed clock
@@ -214,7 +244,7 @@ static i64 invoke(Frame *r) {
     u64 n = r->ax, a = r->di, b = r->si, c = r->dx, d = r->r10, e = r->r8, f = r->r9;
     Desc *o = fdget(a);
     struct stat st;
-    if (n >= AS_INFO && n <= AS_QUERY)
+    if (n >= AS_INFO && n <= AS_CLEAN_WEB)
         return native(n, a, b, c, d, e, f);
     switch (n) {
         SC(exit) : SC(exit_group) : quit((a & 255) << 8, n == SYS_exit_group);
@@ -478,8 +508,8 @@ static i64 invoke(Frame *r) {
             o->pos = x;
             return x;
         }
-        SC(sendfile) : return copy_sys(n, b, C, a, NULL, d);
-        SC(copy_file_range) : return copy_sys(n, a, B, c, D, e);
+        SC(sendfile) : return copy_sys(b, C, a, NULL, d);
+        SC(copy_file_range) : return f ? -EINVAL : copy_sys(a, B, c, D, e);
         SC(ftruncate) : if (!o || !o->file || (o->flags & O_ACCMODE) == O_RDONLY) return -EBADF;
         if (S_ISDIR(o->file->mode))
             return -EISDIR;

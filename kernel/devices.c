@@ -377,6 +377,7 @@ void dev_tick(void) {
 }
 i64 native(int op, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f) {
     switch (op) {
+        case AS_CLEAN_WEB: return P->pid == 1 ? clean_web(a, b) : -EPERM;
         case AS_DISKUSE: return diskuse(a, (Usage *)b);
         case AS_VOLUMES: return volumes((Volume *)a, b);
         case AS_POINTER:

@@ -317,7 +317,8 @@ i64 map(u64 a, u64 n, int prot, int flags, Node *f, u64 off) {
         return -EBADF;
     /* Until dirty shared pages can be charged and journalled correctly,
      * persistent and fixed mappings may be shared only for reading. */
-    if (f && (f->disk || prefix(f->path, DOCS "/")) && (flags & MAP_SHARED) && (prot & PROT_WRITE))
+    if (f && (f->disk || (f->kind != N_WAL_INDEX && prefix(f->path, DOCS "/"))) && (flags & MAP_SHARED) &&
+        (prot & PROT_WRITE))
         return -EACCES;
     if (f && f->kind == N_ZERO)
         f = NULL;
@@ -360,7 +361,8 @@ int protect(u64 a, u64 n, int p) {
     if (p & PROT_WRITE)
         for (int i = x; i < y; i++) {
             Node *f = m->v[i].file;
-            if (f && (m->v[i].flags & MAP_SHARED) && (f->disk || prefix(f->path, DOCS "/")))
+            if (f && (m->v[i].flags & MAP_SHARED) &&
+                (f->disk || (f->kind != N_WAL_INDEX && prefix(f->path, DOCS "/"))))
                 return -EACCES;
         }
     for (int i = x; i < y; i++)

@@ -4,6 +4,11 @@
 /* AS_INFO (900) writes only the original 72-byte record. New clients
  * use AS_QUERY(&info, sizeof info, ASTER_INFO_VERSION). */
 #define ASTER_INFO_VERSION 2u
+#define AS_INDEX_PREFIX "/.aster/IDB-"
+#define AS_IDB_ORIGIN_MIB 32u
+#define AS_WEB_TMP "/tmp/.as-web-"
+/* PID 1 only. Numeric IDs, not caller-supplied paths. */
+enum { WEB_SCRATCH = 1, WEB_DATA = 2, WEB_REMOVE = 3 };
 enum { VOL_READ = 1, VOL_WRITE = 2, VOL_PERSIST = 4, VOL_RENAME = 8, VOL_MTIME = 16, VOL_UNMOUNT = 32 };
 typedef struct {
     char root[40];
@@ -26,7 +31,8 @@ enum {
     AS_POINTER,
     AS_VOLUMES,
     AS_DISKUSE,
-    AS_QUERY
+    AS_QUERY,
+    AS_CLEAN_WEB
 };
 typedef struct {
     int width, height, x, y, buttons, ram_total, ram_free;

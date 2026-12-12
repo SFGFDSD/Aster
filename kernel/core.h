@@ -167,7 +167,7 @@ struct Node {
     struct Part **retired;
     char path[MAXPATH];
 };
-enum { N_REG, N_NULL, N_ZERO, N_RANDOM, N_LOG, N_INPUT, N_PROC, N_AUDIO };
+enum { N_REG, N_NULL, N_ZERO, N_RANDOM, N_LOG, N_INPUT, N_PROC, N_AUDIO, N_WAL_INDEX };
 enum { D_FILE = 1, D_EVENT, D_TIMER, D_UNIX, D_TCP, D_UDP, D_POLL, D_PID, D_NOTIFY };
 struct Desc {
     int refs, type, flags, kind, flock;
@@ -256,6 +256,7 @@ int volstat(int fd, const char *name, struct statfs *st);
 int set_times(int fd, const char *name, const struct timespec *times, int flags);
 void fs_init(void);
 int sync_docs(void);
+int clean_web(u64 id, u64 what);
 void fs_changed(Node *);
 Node *lookup(const char *);
 Node *newnode(const char *, int, int);

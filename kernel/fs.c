@@ -115,8 +115,21 @@ Node *newnode(const char *name, int mode, int kind) {
         }
     return NULL;
 }
+/* SQLite's WAL index is reconstructible shared memory, never journal data.
+ * The exception only applies to new, kernel-tagged files in the reserved
+ * app store. Nothing imported or previously persistent is reclassified. */
+static int wal_index(const char *name) {
+    if (!prefix(name, DOCS AS_INDEX_PREFIX))
+        return 0;
+    const char *p = name + sizeof(DOCS AS_INDEX_PREFIX) - 1;
+    if (*p < '1' || *p > '9')
+        return 0;
+    while (*p >= '0' && *p <= '9')
+        p++;
+    return prefix(p, "/v1/") && equ(strrchr(p, '/'), "/IndexedDB.sqlite3-shm");
+}
 static int persistent(Node *n) {
-    return n && n->live == 1 && prefix(n->path, DOCS "/");
+    return n && n->live == 1 && n->kind != N_WAL_INDEX && prefix(n->path, DOCS "/");
 }
 /* Plan a replacement before touching an existing name. The on-disk charge
  * includes the last partial page of each file. A rejected rename leaves both
@@ -851,9 +864,10 @@ int diropen(int fd, const char *s, int flags, int mode) {
     if (!n && (flags & O_CREAT)) {
         if (!parent(b))
             return -ENOENT;
-        if ((rc = doc_room(b, 0, NULL, NULL)))
+        int ram = wal_index(b);
+        if (!ram && (rc = doc_room(b, 0, NULL, NULL)))
             return rc;
-        n = newnode(b, S_IFREG | (mode & 0777), 0);
+        n = newnode(b, S_IFREG | (mode & 0777), ram ? N_WAL_INDEX : N_REG);
         if (!n)
             return -ENOSPC;
         fs_changed(n);
@@ -1067,6 +1081,8 @@ int pathop(int op, int fd, const char *s, int newfd, const char *t, int mode) {
         Node *o = lookup(z);
         if (o == n)
             return 0;
+        if (n->kind == N_WAL_INDEX || (o && o->kind == N_WAL_INDEX) || wal_index(z))
+            return -EXDEV;
         int tree = S_ISDIR(n->mode);
         if ((rooted(b) && !rooted(z)) || (tree && rooted(b) != rooted(z)))
             return -EXDEV;
@@ -1090,6 +1106,8 @@ int pathop(int op, int fd, const char *s, int newfd, const char *t, int mode) {
         if (tree)
             for (int i = 0; i < last; i++) {
                 Node *v = pool + i;
+                if (v->live == 1 && below(v->path, b) && v->kind == N_WAL_INDEX)
+                    return -EBUSY;
                 if (v->live == 1 && below(v->path, b) &&
                     strlen(v->path) - x + y >= (rooted(z) ? 480 : MAXPATH))
                     return -ENAMETOOLONG;
@@ -1132,6 +1150,59 @@ int pathop(int op, int fd, const char *s, int newfd, const char *t, int mode) {
     return -ENOSYS;
 }
 
+/* Only the shell can request deletion, and only within its reserved
+ * namespaces. Do not tear apart a store while SQLite still owns a handle.
+ * There is no scheduling inside the walk. Hide the complete set, publish
+ * one new root and only then free it. On a rejected commit keep all nodes.
+ * This removes live names, not old sectors or independent backups. */
+int clean_web(u64 id, u64 what) {
+    if (!id || id > INT32_MAX || (what != WEB_SCRATCH && what != WEB_DATA && what != WEB_REMOVE))
+        return -EINVAL;
+    int durable = what != WEB_SCRATCH;
+    if (durable && (id <= 100 || frozen()))
+        return -EROFS;
+    char root[88], state[88], receipt[88];
+    text(root, sizeof root, durable ? DOCS AS_INDEX_PREFIX "%u" : AS_WEB_TMP "%u", (u32)id);
+    text(state, sizeof state, DOCS "/.aster/State-%u", (u32)id);
+    text(receipt, sizeof receipt, DOCS "/.aster/Source-%u", (u32)id);
+    static Node *take[MAXNODES];
+    int count = 0;
+    for (int i = 0; i < last; i++) {
+        Node *n = pool + i;
+        if (n->live != 1)
+            continue;
+        if (equ(n->path, root)) {
+            if (!S_ISDIR(n->mode))
+                return -ENOTDIR;
+        } else if (!below(n->path, root)) {
+            if (!durable || (!equ(n->path, state) && !(what == WEB_REMOVE && equ(n->path, receipt))))
+                continue;
+            if (!S_ISREG(n->mode))
+                return -EINVAL;
+        }
+        if (n->refs || n->disk)
+            return -EBUSY;
+        take[count++] = n;
+    }
+    if (!count)
+        return 0;
+    for (int i = 0; i < count; i++)
+        take[i]->live = 3;
+    if (durable) {
+        touch_parent(root);
+        dirty = recount = 1;
+        int rc = sync_docs();
+        if (rc) {
+            for (int i = 0; i < count; i++)
+                take[i]->live = 1;
+            recount = 1;
+            return rc;
+        }
+    }
+    for (int i = 0; i < count; i++)
+        nuke(take[i]);
+    return 0;
+}
 static Node *stat_node(int fd, const char *name) {
     char b[MAXPATH];
     if (name)
@@ -1245,7 +1316,7 @@ int diskuse(int fd, Usage *out) {
     Usage u = {};
     for (int i = 0; i < last; i++) {
         Node *n = pool + i;
-        if (n->live != 1)
+        if (n->live != 1 || n->kind == N_WAL_INDEX)
             continue;
         if (n != at && (!S_ISDIR(at->mode) || !below(n->path, at->path)))
             continue;
