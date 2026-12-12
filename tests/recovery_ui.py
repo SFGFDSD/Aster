@@ -102,13 +102,21 @@ def boot(src, d, ram, pace, kind):
         snap(u, "mkdir")
         u.keys("ret")
         snap(u, "result", 0.4)
-        if kind != "damaged":
+        if kind == "damaged":
+            u.click(397, 192)
+            snap(u, "recovery-link", 0.79)
+            u.keys("alt-f4")
+            u.wait(0.67)
+        else:
             u.keys("ctrl-f")
             u.type("known.txt")
             u.keys("ret")
             u.wait(0.9)
             u.keys("down", "ret")
             snap(u, "version", 1.1)
+            if kind == "degraded":
+                u.keys("ctrl-a", "ctrl-c", "x", "ctrl-s")
+                snap(u, "read-only", 0.47)
         u.keys("alt-f4")
         u.wait(0.72)
         u.power()
@@ -134,7 +142,9 @@ def run(image, d, ram, pace):
     dest = d / "fresh"
     cli("rebuild", a, image, d / "denied", *opts, rc=1)
     cli("rebuild", b, image, d / "lost", *opts, "--recover", rc=1)
-    require(not any((d / n / "OK").exists() for n in ["denied", "lost"]), "unrecoverable marked safe")
+    require(
+        not any((d / n / "OK").exists() for n in ["denied", "lost"]), "unrecoverable marked safe"
+    )
     cli("rebuild", a, image, d / "plan", *opts, "--recover", "--plan")
     cli("rebuild", a, image, dest, *opts, "--recover")
     plan = json.loads((d / "plan/plan.json").read_bytes())
