@@ -22,6 +22,7 @@ def read(p):
 def audio(folder, label, expected_frames):
     import soundfile
     import hashlib
+    import numpy as np
 
     key = ("tones" if label in (80, 106) else "orbit") + str(label)
     with soundfile.SoundFile(folder / (key + ".flac")) as f:
@@ -42,6 +43,15 @@ def audio(folder, label, expected_frames):
             "different capture",
         )
     print(key, frames, "stereo frames, PCM SHA-256", digest)
+    if key.startswith("orbit"):
+        # State all long runs of simultaneous exact zeros between samples with
+        # signal. Do not splice them out, locally re-align, or rescore the clip.
+        nz = np.flatnonzero((samples != 0).any(axis=1))
+        gaps = np.diff(nz) - 1
+        print(
+            "  internal stereo zero runs >8 frames (start, count)",
+            [(int(nz[i] + 1), int(gaps[i])) for i in np.flatnonzero(gaps > 8)[:24]],
+        )
 
 
 # These are reference scripts for earlier measurements only. Never execute
@@ -174,7 +184,7 @@ def check(root, with_audio):
         dirs[label] = sub / (label + "-" + key)
         need(dirs[label].is_dir(), label)
     need(
-        {"Q%d" % n for n in [*range(59, 87), *range(93, 107)]} <= set(dirs),
+        {"Q%d" % n for n in [*range(59, 87), *range(93, 108)]} <= set(dirs),
         "incomplete dev.1 script index",
     )
     singles = {"Q80", "Q106"}
@@ -256,7 +266,7 @@ def check(root, with_audio):
     )
     storage(dirs, (root / "Identity/IMAGE.sha256").read_text(encoding="ascii").split()[0])
     if with_audio:
-        for n in (64, 79, 80, 104, 105, 106):
+        for n in (64, 79, 80, 104, 105, 106, 107):
             audio(root / "Audio", n, None if n in (80, 106) else captures["Q%d" % n])
     print("Consistent records, not a signature, safety assessment or test verdict.")
 
