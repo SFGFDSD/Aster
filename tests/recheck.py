@@ -23,7 +23,7 @@ def audio(folder, label, expected_frames):
     import soundfile
     import hashlib
 
-    key = ("tones" if label == 80 else "orbit") + str(label)
+    key = ("tones" if label in (80, 106) else "orbit") + str(label)
     with soundfile.SoundFile(folder / (key + ".flac")) as f:
         need(f.channels == 2 and f.samplerate == 44100 and f.subtype == "PCM_16", key)
         need(0 < len(f) <= 75 * 44100, "unexpected frame count")
@@ -44,6 +44,108 @@ def audio(folder, label, expected_frames):
     print(key, frames, "stereo frames, PCM SHA-256", digest)
 
 
+# These are reference scripts for earlier measurements only. Never execute
+# any files supplied in an evidence archive, even if their hashes match.
+PREVIOUS = {
+    "Q76": ("replica", "2879ac13ce110b4f43d9e277d44e6aedcbfc127328e6e5f7eed361f893de531a"),
+    "Q86": ("dbcase", "929c9dba9a26b1aca4db740b5a0fc6bbb664e6ef3031e28b73b6c5fb51db8558"),
+}
+
+
+def storage(dirs, clean):
+    """Compare the synthetic HTTP response stream, S5 markers and receipts.
+    Does not open any guest database or infer correctness of the fixture.
+    """
+    base = dirs["Q94"]
+    values = read(base / "tokens.json")
+    need(
+        set(values) == {"Amber", "Birch", "ordinary", "private"}
+        and all(type(i) is int and 0 < i < 2**32 for i in values.values()),
+        "bad synthetic values",
+    )
+    a, b, o, p = (values[k] for k in ("Amber", "Birch", "ordinary", "private"))
+    need(len({a, b, o}) == 3, "unexpected token reuse")
+
+    def events(folder):
+        log = (folder / "actions.log").read_text(encoding="utf-8")
+        metrics = read(folder / "metrics.json")
+        need(len(metrics["S5"]) == 1 and metrics["S5"][0]["forced"] == 0, "storage shutdown")
+        return [
+            (k, v, int(n))
+            for k, v, n in re.findall(r" IDB ([A-Za-z]+) ([a-zA-Z-]+) ([0-9]+)$", log, re.M)
+        ]
+
+    ae = ("Amber", "empty", 0)
+    be = ("Birch", "empty", 0)
+    av = ("Amber", "verified", a)
+    bv = ("Birch", "verified", b)
+    need(
+        events(base / "work")
+        == [
+            ae,
+            ("Amber", "committed", o),
+            ("Amber", "bytes", o),
+            ("Birch", "ordinary-Amber", o),
+            ae,
+            ("Amber", "committed", a),
+            av,
+            av,
+            ("Amber", "abort-explicit", 0),
+            av,
+            ("Amber", "abort-QuotaExceededError", 0),
+            av,
+            be,
+            ("Birch", "committed", b),
+            bv,
+        ],
+        "work sequence",
+    )
+    need(events(base / "cold") == [ae, av, bv] and events(base / "after") == [ae, bv], "cold sequences")
+    need(
+        events(base / "live") == [av, ae, bv, be, ("Birch", "committed", p), ("Birch", "bytes", p), be]
+        and not events(base / "full"),
+        "clear, private or full sequence",
+    )
+    restore = dirs["Q103"]
+    need(events(restore / "cold") == [av, bv], "restored sequence")
+    pre = read(restore / "plan/plan.json")
+    done = read(restore / "machine/manifest.json")
+    backup = read(restore / "inventory/manifest.json")
+    source = read(base / "cold/test.json")["input"]
+    need(
+        source == read(base / "live/test.json")["input"] == pre["input_sha256"] == done["input_sha256"],
+        "rebuild source identity",
+    )
+    need(
+        clean == pre["base_sha256"] == done["base_sha256"] == read(base / "work/test.json")["input"],
+        "clean image identity",
+    )
+    need(
+        pre["entries"] == done["entries"]
+        and backup["entries"] == [dict(x, member=x["path"]) for x in pre["entries"]],
+        "personal volume inventory",
+    )
+    for d in (dirs["Q102"], dirs["Q83"] / "echo"):
+        echo = read(d / "input/manifest.json")["entries"]
+        need(
+            any(
+                x["path"] == "Inbox/IndexedDB.html"
+                and x["sha256"] == sha(ROOT / "examples/IndexedDB.html")
+                for x in echo
+            ),
+            "sample not identical",
+        )
+        for step in ("write", "cold"):
+            m = read(d / step / "metrics.json")
+            need(
+                not m["e1000"] and len(m["S5"]) == 1 and not m["S5"][0]["forced"],
+                "unexpected echo configuration or exit",
+            )
+    print(
+        "Matched two application tokens across S5 and rebuild; checked manifests and two offline sample pairs."
+    )
+
+
 def check(root, with_audio):
     need(root.is_dir() and not root.is_symlink(), "expected an evidence directory")
     root = root.resolve()
@@ -60,15 +162,28 @@ def check(root, with_audio):
             re.fullmatch(r"Q[0-9]+", label) and re.fullmatch("[a-z_]+", key) and label not in dirs,
             "script key",
         )
-        need(sha(ROOT / "tests" / (key + ".py")) == row["script_sha256"], "mismatched test " + key)
+        if label in PREVIOUS:
+            old, digest = PREVIOUS[label]
+            need(
+                old == key and sha(root / "Before" / (old + ".py.txt")) == digest,
+                "historical reference script",
+            )
+        else:
+            digest = sha(ROOT / "tests" / (key + ".py"))
+        need(digest == row["script_sha256"], "mismatched test " + key)
         dirs[label] = sub / (label + "-" + key)
         need(dirs[label].is_dir(), label)
-    need(set("Q%d" % n for n in range(59, 86)) <= set(dirs), "incomplete dev.1 script index")
     need(
-        dirs["Q80"].name == "Q80-tones" and (dirs["Q80"] / "serial.log").is_file(),
-        "standalone tone test",
+        {"Q%d" % n for n in [*range(59, 87), *range(93, 107)]} <= set(dirs),
+        "incomplete dev.1 script index",
     )
-    need({r["run"] for r in runs} == set(dirs) - {"Q80"}, "missing runs")
+    singles = {"Q80", "Q106"}
+    for label in singles:
+        need(
+            dirs[label].name == label + "-tones" and (dirs[label] / "serial.log").is_file(),
+            "standalone tone test",
+        )
+    need({r["run"] for r in runs} == set(dirs) - singles, "missing runs")
     indexed = set()
     captures = {}
     reparsed = external = 0
@@ -139,18 +254,17 @@ def check(root, with_audio):
         external,
         "external run(s) with no original media/logs.",
     )
+    storage(dirs, (root / "Identity/IMAGE.sha256").read_text(encoding="ascii").split()[0])
     if with_audio:
-        for n in (64, 79, 80):
-            audio(root / "Audio", n, None if n == 80 else captures["Q%d" % n])
+        for n in (64, 79, 80, 104, 105, 106):
+            audio(root / "Audio", n, None if n in (80, 106) else captures["Q%d" % n])
     print("Consistent records, not a signature, safety assessment or test verdict.")
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("folder", type=Path)
-    p.add_argument(
-        "--audio", action="store_true", help="also need full Evidence, soundfile and NumPy"
-    )
+    p.add_argument("--audio", action="store_true", help="also need full Evidence, soundfile and NumPy")
     a = p.parse_args()
     try:
         check(a.folder, a.audio)

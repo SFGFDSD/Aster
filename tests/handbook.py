@@ -6,7 +6,9 @@ Runs TCG, not VirtualBox. No in-place writes to source media, no network.
 """
 
 from pathlib import Path
-import argparse, sys, subprocess, json
+import argparse, sys, subprocess, json, hashlib
+from PIL import Image
+from echo import run as echo
 from driver import VM, require, sha
 from desktop import han
 from journey import R, snap, exercise
@@ -54,6 +56,24 @@ def start(img, d, ram, pace):
     print("PASS first.md, Chinese, identity and mtime after S5")
 
 
+def echo_frames(root):
+    # Numeric check of the rendered card, not the entry field, for the supplied
+    # single-page fixture at default scale only. Still inspect both pictures.
+    def card(p):
+        with Image.open(p) as im:
+            require(im.size == (1280, 800), "expected default display")
+            return im.convert("RGB").crop((301, 413, 1025, 546)).tobytes()
+
+    before = card(root / "write/before.png")
+    source = card(root / "write/result.png")
+    restored = card(root / "cold/result.png")
+    require(sum(a != b for a, b in zip(before, source)) > 500, "no visible change on save")
+    require(source == restored, "rendered record changed on cold start; inspect screenshots")
+    print(
+        "PASS changed and re-read the same visible card, RGB SHA256", hashlib.sha256(source).hexdigest()
+    )
+
+
 def execute(vm, transfer, d, old, ram, pace):
     vm, transfer, d = [x.resolve() for x in (vm, transfer, d)]
     d.mkdir(mode=0o700)
@@ -81,6 +101,12 @@ def execute(vm, transfer, d, old, ram, pace):
             not (vm / name).is_symlink() and sha(vm / name) == sha(R / name),
             "different VM helper: " + name,
         )
+
+    page = transfer / "IndexedDB.html"
+    require(
+        not page.is_symlink() and sha(page) == sha(R / "examples/IndexedDB.html"),
+        "different IndexedDB sample",
+    )
 
     # Run the trusted copies whose byte equality we just verified. No
     # arbitrary code on the target disk or in the data folders is executed.
@@ -127,6 +153,9 @@ def execute(vm, transfer, d, old, ram, pace):
     cmd("check_exchange.py", "verify", j / "sent")
     cmd("check_exchange.py", "verify", j / "sent", "--compare", j / "input/manifest.json", rc=3)
     print("PASS lamps: all 14 import and return members independently matched")
+    echo(img, d / "echo", ram, pace)
+    echo_frames(d / "echo")
+    require(sha(page) == sha(R / "examples/IndexedDB.html"), "sample changed")
     if old:
         old = old.resolve(strict=True)
         before = sha(old)

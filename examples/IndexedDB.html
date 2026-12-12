@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>回声笺</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#101e27;color:#edf4f2;font:16px/1.65 sans-serif}main{max-width:820px;margin:auto;padding:44px 48px}
+header{display:flex;align-items:center;gap:12px;color:#c4ee9e;font:bold 13px monospace;letter-spacing:1px}
+h1{font-size:31px;margin:18px 0 6px;line-height:1.4}p{margin:4px 0;color:#b9cbd2}form{display:flex;gap:12px;margin:25px 0 16px}
+input,button{font:inherit;border:1px solid #567079;border-radius:7px;padding:12px 16px}input{flex:auto;width:50%;background:#172c38;color:white}input:focus,button:focus{outline:2px solid #66c3e0;outline-offset:2px}
+button{cursor:pointer;border:none;background:#d3fa86;color:#23361b;font-weight:bold}button:disabled{opacity:.5;cursor:wait}
+section{margin:23px 0 15px;border-top:1px solid #344c56;border-left:4px solid #78cdd4;padding:17px 22px;background:#172c38}
+small{display:block;font-size:13px;color:#9fbac1}strong{display:block;font-size:23px;overflow-wrap:anywhere;white-space:pre-wrap;margin:8px 0 10px}#state{color:#c4ee9e}#state.bad{color:#ffb28c}
+@media(max-width:550px){main{padding:24px}form{flex-wrap:wrap}input{width:100%}h1{font-size:25px}}
+</style></head>
+<body><main><header><svg width="28" height="26" viewBox="0 0 28 26" aria-hidden="true"><path d="M2 19V7l11-5v12zm13 5V12l11-5v12z" fill="currentColor"/></svg>回声笺　/　INDEXED DB</header>
+<h1>关机后，看看这句话还在不在。</h1>
+<p>请从桌面应用图标打开。输入一条不含隐私的短句，然后保存。</p>
+<form><input id="draft" aria-label="要保存的短句" maxlength="100" placeholder="例如：今天捡到一片枫叶" required autocomplete="off"><button id="save" disabled>保存短句</button></form>
+<p id="state" role="status">正在打开数据库…</p>
+<section><small>从数据库读回</small><strong id="value">—</strong><small id="time"></small></section>
+<p>等到「已提交并读回」后，正常关机。重开同一台虚拟机，再点同一个应用图标，核对短句和编号。</p>
+<small>只用浏览器的 IndexedDB，不联网，也不把文字写入网页文件。普通标签和隐私窗口的数据不会带入应用。</small>
+</main><script>
+'use strict';
+const el = id => document.getElementById(id);
+function state(text, bad = false) { el('state').textContent = text; el('state').className = bad ? 'bad' : ''; }
+function fail(error) {
+  state('未能确认保存或读取，请保留原文并检查空间。' + (error?.name || ''), true);
+}
+function read(db, expected) {
+  const tx = db.transaction('notes', 'readonly');
+  const get = tx.objectStore('notes').get('line');
+  tx.onabort = () => fail(tx.error);
+  tx.oncomplete = () => {
+    const v = get.result;
+    if (expected && (!v || v.text !== expected.text || v.id !== expected.id)) { fail(); return; }
+    el('value').textContent = v ? v.text : '尚无记录';
+    el('time').textContent = v ? '编号 ' + v.id + '　/　UTC ' + v.utc : '保存后会在这里显示编号。';
+    state(expected ? '已提交并读回。' : v ? '已从 IndexedDB 读回上次保存的短句。' : '数据库已打开。');
+    el('save').disabled = false;
+  };
+}
+el('save').disabled = true;
+el('draft').focus();
+try {
+  const open = indexedDB.open('Echo', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('notes');
+  open.onerror = () => fail(open.error);
+  open.onblocked = () => state('数据库被占用，请关闭其他页面后再试。', true);
+  open.onsuccess = () => {
+    const db = open.result;
+    db.onversionchange = () => {db.close(); el('save').disabled = true; state('数据库已更改，请重新打开应用。', true)};
+    el('draft').form.onsubmit = event => {
+      event.preventDefault();
+      if (el('save').disabled) return;
+      el('save').disabled = true;
+      state('正在等待事务完成…');
+      try {
+        const record = {text: el('draft').value, utc: new Date().toISOString(),
+          id: crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0')};
+        const tx = db.transaction('notes', 'readwrite');
+        tx.onabort = () => {fail(tx.error); el('save').disabled = false};
+        tx.oncomplete = () => {try {read(db, record)} catch (e) {fail(e)}};
+        tx.objectStore('notes').put(record, 'line');
+      } catch (e) {fail(e); el('save').disabled = false}
+    };
+    try {read(db)} catch (e) {fail(e)}
+  };
+} catch (e) {fail(e)}
+</script></body></html>

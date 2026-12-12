@@ -51,7 +51,8 @@ def check_pair(folder):
     for n, r in zip(("Aster.vdi", "Aster.vbox"), ids):
         p = folder / n
         check(
-            not p.is_symlink() and p.is_file() and r == filehash(p) + "  " + n, "wrong reference " + n
+            not p.is_symlink() and p.is_file() and r == filehash(p) + "  " + n,
+            "wrong reference " + n,
         )
 
 
@@ -132,9 +133,10 @@ def exchange(tmp, out):
         copy(R / "tools" / n, root / "tools" / n)
     copy(R / "docs/TRANSFER.md", root / "TRANSFER.md")
     (root / "START.txt").write_text(
-        "Aster 0.9.0-dev.1   /   离线交换工具\n\n请先打开 docs/TRANSFER.md。Python 3.11+，无须挂载设备。\n使用完整关机后的独立克隆，只在自己的隔离目录运行；输出目录必须不存在。\n不要使用快照基盘，也不要上传自己的导出文件或测试盘。\n\n灯廊是安全演练用的合成网页，入口是 sample/灯廊/index.html。\n要精确复现其 UTC 修改时间：python3 tools/check_exchange.py sample NewSample\n新样例在 NewSample/灯廊。请勿用该命令修改其他资料。\n\n上手与按键见 docs/START.txt、docs/GUIDE.md。\n如果在重组增量文件（不是旧盘迁移），请看 docs/TRANSFER.md 第 5 节。\n",
+        "Aster 0.9.0-dev.1   /   离线交换工具\n\n请先打开 docs/TRANSFER.md。Python 3.11+，无须挂载设备。\n使用完整关机后的独立克隆，只在自己的隔离目录运行；输出目录必须不存在。\n不要使用快照基盘，也不要上传自己的导出文件或测试盘。\n\n灯廊是安全演练用的合成网页，入口是 sample/灯廊/index.html。\n要精确复现其 UTC 修改时间：python3 tools/check_exchange.py sample NewSample\n新样例在 NewSample/灯廊。请勿用该命令修改其他资料。\n\n另附独立的 IndexedDB.html（回声笺），用于验证本地数据库冷启动。\n上手与按键见 docs/START.txt、docs/GUIDE.md。\n如果在重组增量文件（不是旧盘迁移），请看 docs/TRANSFER.md 第 5 节。\n",
         encoding="utf-8",
     )
+    copy(R / "examples/IndexedDB.html", root / "IndexedDB.html")
     create(root / "sample")
     items = {n: filehash(root / "sample" / n) for n in SAMPLE[3:]}
     (root / "sample.json").write_text(
@@ -149,7 +151,9 @@ def exchange(tmp, out):
             t = STAMP if n.startswith("Transfer/sample/") else BASE_TIME
             h = zipfile.ZipInfo(n, time.gmtime(t + 8 * 3600)[:6])
             h.create_system = 3
-            h.external_attr = ((0o40755 if directory else 0o100644) << 16) | (16 if directory else 0)
+            h.external_attr = ((0o40755 if directory else 0o100644) << 16) | (
+                16 if directory else 0
+            )
             h.extra = struct.pack("<HHBI", 0x5455, 5, 1, t)
             z.writestr(
                 h,
@@ -195,7 +199,18 @@ def source_archive(inputs, indexes, tmp, out):
     exe = shutil.which("7zz") or shutil.which("7z")
     check(exe, "install 7-Zip on the packaging host")
     subprocess.run(
-        [exe, "a", "-t7z", "-mx=0", "-mmt=1", "-mtm=off", "-mtc=off", "-mta=off", out, "Upstream"],
+        [
+            exe,
+            "a",
+            "-t7z",
+            "-mx=0",
+            "-mmt=1",
+            "-mtm=off",
+            "-mtc=off",
+            "-mta=off",
+            out,
+            "Upstream",
+        ],
         cwd=tmp,
         check=True,
     )
@@ -218,7 +233,9 @@ def main():
     check(d.is_dir(), "choose an existing output directory")
     n = (
         NAME
-        + {"vm": "VirtualBox.7z", "depot": "ThirdPartySources.7z", "transfer": "Transfer.zip"}[a.mode]
+        + {"vm": "VirtualBox.7z", "depot": "ThirdPartySources.7z", "transfer": "Transfer.zip"}[
+            a.mode
+        ]
     )
     out = d / n
     check(not out.exists() and not out.is_symlink(), "refusing existing output")
