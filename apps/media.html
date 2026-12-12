@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Orbit · 本地放映室</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px 'DejaVu Sans','WenQuanYi Zen Hei',sans-serif;color:#f9faff;background:#101429;min-height:100vh;display:flex;align-items:center;justify-content:center}
+main{width:480px;max-width:96vw}
+header,footer,.bar{display:flex;align-items:center;gap:14px}
+header{height:62px}h1{font-size:24px;letter-spacing:1px;margin:0}header span,footer{font-size:13px;color:#bac3e3}
+header small{margin-left:auto;color:#b8c2ea;font-size:12px;letter-spacing:.6px}
+/* Keep the normal video at 1:1. Clipping, blurring or scaling a moving
+   layer every frame dominates CPU-raster cost under software emulation. */
+section{position:relative;background:#080c1d}
+video{display:block;width:100%;aspect-ratio:16/9;cursor:pointer}
+button{padding:0;background:none;color:inherit;font:inherit;cursor:pointer;line-height:1;border:0;border-radius:7px}
+button:focus-visible,input:focus-visible,video:focus-visible{outline:2px solid #ab9bff;outline-offset:3px}
+button:hover{color:#c7bcff}button[hidden]{display:none}
+#center{width:58px;height:58px;border-radius:50%;position:absolute;left:calc(50% - 29px);top:calc(50% - 29px);background:#f8f8ff;color:#6155df;padding-left:4px}
+#center:hover{background:#e4e0ff}svg{display:block;margin:auto;fill:currentColor}
+.bar{height:54px;gap:12px}#play{width:23px;height:36px}#time{font-size:12px;min-width:85px;font-variant-numeric:tabular-nums}
+#seek{flex:1;min-width:64px;cursor:pointer;accent-color:#afa4ff;margin:0}#mute,#size{height:32px;color:#e0e4ff;font-size:13px;min-width:42px}#mute:hover,#size:hover{background:#343451}
+footer{justify-content:space-between;height:34px;font-size:12px;color:#9da9cb}#message{color:#cfccff}
+main.large{width:min(94vw,calc((100vh - 158px)*1.77778),1080px)}
+@media(max-height:422px){header{height:41px}h1{font-size:18px}footer{display:none}.bar{height:38px}main.large{width:min(94vw,calc((100vh - 84px)*1.77778))}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Orbit</h1><span>本地放映室</span><small>480 × 270</small></header>
+  <section>
+    <video src="media/Orbit.mp4" preload="auto" aria-label="Orbit 原创短片" playsinline></video>
+    <button id="center" aria-label="播放"><svg viewBox="0 0 24 24" width="28" height="28"><path d="M5 2 22 12 5 22Z"/></svg></button>
+  </section>
+  <div class="bar">
+    <button id="play" aria-label="播放"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 2 22 12 5 22Z"/></svg></button>
+    <output id="time" aria-live="off">00:00 / 00:16</output>
+    <input type="range" id="seek" aria-label="播放位置" min="0" step="0.1" max="16" value="0">
+    <button id="mute">静音</button><button id="size">放大</button>
+  </div>
+  <footer><span>原创动画与配乐　·　H.264 / AAC　·　立体声</span><span id="message" role="status">加载中…</span></footer>
+</main>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const film = $('video'), center = $('#center'), thumb = $('#seek'), play = $('#play'), message = $('#message');
+const stamp = n => String(Math.floor(n/60)).padStart(2, '0') + ':' + String(Math.floor(n)%60).padStart(2,'0');
+const running = () => !film.paused && !film.ended;
+function state() {
+    const on = running();
+    center.hidden = on;
+    play.setAttribute('aria-label',on ? '暂停' : '播放');
+    play.querySelector('path').setAttribute('d', on ? 'M5 3H10V21H5ZM14 3H19V21H14Z' : 'M5 2 22 12 5 22Z');
+    message.textContent = film.error ? '播放失败，请按 F5 重试' : film.ended ? '已结束' : film.seeking ? '定位中…' : on ? '播放中' : '空格键播放';
+}
+function toggle() {
+    if (running()) film.pause();
+    else film.play().catch(() => {message.textContent='无法播放，请检查声音设备';});
+}
+function update() {
+    const pos=film.currentTime, length=Number.isFinite(film.duration)?film.duration:16;
+    const t=stamp(pos)+' / '+stamp(length);
+    if ($('#time').textContent!==t) $('#time').textContent=t;
+    if (!thumb.matches(':active')) thumb.value=pos;
+}
+for (const event of ['canplay','play','pause','playing','ended','seeking','seeked','error']) film.addEventListener(event,state);
+film.ontimeupdate=update;
+film.onloadedmetadata=()=>{thumb.max=film.duration;update();};
+film.onwaiting=()=>{message.textContent='缓冲中…';};
+center.onclick=play.onclick=film.onclick=toggle;
+thumb.onchange=()=>{film.currentTime=Number(thumb.value);};
+$('#mute').onclick=()=>{film.muted=!film.muted;};
+film.onvolumechange=()=>{$('#mute').textContent=film.muted?'有声':'静音';};
+$('#size').onclick=()=>{$('#size').textContent=$('main').classList.toggle('large')?'原大':'放大';};
+document.addEventListener('keydown',e=>{
+    if(e.ctrlKey||e.altKey||e.metaKey) return;
+    if(e.key===' ' && e.target.tagName!=='BUTTON') {e.preventDefault();if(!e.repeat)toggle();}
+    if((e.key==='ArrowRight'||e.key==='ArrowLeft') && e.target!==thumb && film.duration>0){
+        e.preventDefault();film.currentTime=Math.max(0,Math.min(film.duration,film.currentTime+(e.key==='ArrowRight'?2:-2)));
+    }
+});
+</script>
+</body>
+</html>
