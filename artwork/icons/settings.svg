@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="48px" height="48px" viewBox="0 0 48 48">
+<defs>
+<linearGradient id="linear-pattern-0" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="37" y2="49">
+<stop offset="0" stop-color="rgb(79.215686%, 81.960784%, 89.411765%)" stop-opacity="1"/>
+<stop offset="1" stop-color="rgb(40.392157%, 47.45098%, 60.784314%)" stop-opacity="1"/>
+</linearGradient>
+</defs>
+<path fill-rule="nonzero" fill="url(#linear-pattern-0)" d="M 1 10 L 10 1 L 42 1 L 47 6 L 47 38 L 38 47 L 6 47 L 1 42 Z M 1 10 "/>
+<path fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(25.490196%, 30.588235%, 44.313725%)" stroke-opacity="1" stroke-miterlimit="10" d="M 11 14 L 37 14 "/>
+<path fill-rule="nonzero" fill="rgb(21.176471%, 26.666667%, 38.823529%)" fill-opacity="0.45" d="M 33.601562 15 C 33.601562 21.132812 24.398438 21.132812 24.398438 15 C 24.398438 8.867188 33.601562 8.867188 33.601562 15 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 33.398438 14 C 33.398438 19.867188 24.601562 19.867188 24.601562 14 C 24.601562 8.132812 33.398438 8.132812 33.398438 14 "/>
+<path fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(25.490196%, 30.588235%, 44.313725%)" stroke-opacity="1" stroke-miterlimit="10" d="M 11 24 L 37 24 "/>
+<path fill-rule="nonzero" fill="rgb(21.176471%, 26.666667%, 38.823529%)" fill-opacity="0.45" d="M 22.601562 25 C 22.601562 31.132812 13.398438 31.132812 13.398438 25 C 13.398438 18.867188 22.601562 18.867188 22.601562 25 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 22.398438 24 C 22.398438 29.867188 13.601562 29.867188 13.601562 24 C 13.601562 18.132812 22.398438 18.132812 22.398438 24 "/>
+<path fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(25.490196%, 30.588235%, 44.313725%)" stroke-opacity="1" stroke-miterlimit="10" d="M 11 34 L 37 34 "/>
+<path fill-rule="nonzero" fill="rgb(21.176471%, 26.666667%, 38.823529%)" fill-opacity="0.45" d="M 30.601562 35 C 30.601562 41.132812 21.398438 41.132812 21.398438 35 C 21.398438 28.867188 30.601562 28.867188 30.601562 35 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 30.398438 34 C 30.398438 39.867188 21.601562 39.867188 21.601562 34 C 21.601562 28.132812 30.398438 28.132812 30.398438 34 "/>
+</svg>

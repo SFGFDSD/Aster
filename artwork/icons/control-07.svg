@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="48px" height="48px" viewBox="0 0 48 48">
+<path fill="none" stroke-width="1.7" stroke-linecap="butt" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M 4.300781 -1.5 C 4.300781 1.703125 1.703125 4.300781 -1.5 4.300781 C -4.703125 4.300781 -7.300781 1.703125 -7.300781 -1.5 C -7.300781 -4.703125 -4.703125 -7.300781 -1.5 -7.300781 C 1.703125 -7.300781 4.300781 -4.703125 4.300781 -1.5 " transform="matrix(2, 0, 0, 2, 24, 24)"/>
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M 3 3 L 7 7 " transform="matrix(2, 0, 0, 2, 24, 24)"/>
+</svg>

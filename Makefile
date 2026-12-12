@@ -4,7 +4,7 @@ LW ?= $(WORK)/lwip/src
 O = $(WORK)/obj
 TRACE ?= 0
 CC = gcc
-KFLAGS = -Wall -Wno-misleading-indentation -g -O2 -ffreestanding -mcmodel=kernel -fno-pie -fno-stack-protector -mno-red-zone -mgeneral-regs-only -fno-strict-aliasing -fno-asynchronous-unwind-tables -Ikernel -I$(LW)/include -DTRACE=$(TRACE)
+KFLAGS = -fmacro-prefix-map=$(WORK)=/aster-build -Wall -Wno-misleading-indentation -g -O2 -ffreestanding -mcmodel=kernel -fno-pie -fno-stack-protector -mno-red-zone -mgeneral-regs-only -fno-strict-aliasing -fno-asynchronous-unwind-tables -Ikernel -I$(LW)/include -DTRACE=$(TRACE)
 LW_SRC = $(wildcard $(LW)/core/*.c $(LW)/core/ipv4/*.c) $(LW)/netif/ethernet.c
 LW_OBJS = $(patsubst $(LW)/%.c,$(O)/lw/%.o,$(LW_SRC))
 K_OBJS = $(patsubst kernel/%.c,$(O)/%.o,$(wildcard kernel/*.c)) $(O)/entry.o

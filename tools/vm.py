@@ -3,26 +3,30 @@
 The default execution engine is intentional. Never force IEM on a user's PC.
 No shared folders, host drives, host paths, USB, drag/drop, or clipboard.
 """
+
 from pathlib import Path
 import argparse, struct, uuid
 from xml.sax.saxutils import quoteattr
 
-p=argparse.ArgumentParser()
-p.add_argument('image',type=Path)
-p.add_argument('config',type=Path)
-a=p.parse_args()
-if a.image.resolve().parent!=a.config.resolve().parent:
-    p.error('Put the .vdi and .vbox in the same directory')
-if a.config.suffix!='.vbox' or a.image.suffix!='.vdi':p.error('Expected .vdi and .vbox')
-with a.image.open('rb') as f:
-    header=f.read(512)
-if struct.unpack_from('<II',header,64)!=(0xbeda107f,0x00010001):p.error('Need VDI 1.1')
-disk=uuid.UUID(bytes_le=header[392:408])
-vm=uuid.uuid4(); mac='080027'+vm.hex[-6:].upper()
-xml=f'''<?xml version="1.0" encoding="UTF-8"?>
+p = argparse.ArgumentParser()
+p.add_argument("image", type=Path)
+p.add_argument("config", type=Path)
+a = p.parse_args()
+if a.image.resolve().parent != a.config.resolve().parent:
+    p.error("Put the .vdi and .vbox in the same directory")
+if a.config.suffix != ".vbox" or a.image.suffix != ".vdi":
+    p.error("Expected .vdi and .vbox")
+with a.image.open("rb") as f:
+    header = f.read(512)
+if struct.unpack_from("<II", header, 64) != (0xBEDA107F, 0x00010001):
+    p.error("Need VDI 1.1")
+disk = uuid.UUID(bytes_le=header[392:408])
+vm = uuid.uuid4()
+mac = "080027" + vm.hex[-6:].upper()
+xml = f'''<?xml version="1.0" encoding="UTF-8"?>
 <VirtualBox xmlns="http://www.virtualbox.org/" version="1.19-linux">
   <Machine uuid="{{{vm}}}" name={quoteattr(a.config.stem)} OSType="Other_64" snapshotFolder="Snapshots">
-    <Description>Aster 0.8 • x86-64 • legacy BIOS / PIIX4 IDE / 82540EM / AC97</Description>
+    <Description>Aster 0.9 • x86-64 • legacy BIOS / PIIX4 IDE / 82540EM / AC97</Description>
     <MediaRegistry>
       <HardDisks>
         <HardDisk uuid="{{{disk}}}" location={quoteattr(a.image.name)} format="VDI" type="Normal"/>
@@ -65,5 +69,6 @@ xml=f'''<?xml version="1.0" encoding="UTF-8"?>
   </Machine>
 </VirtualBox>
 '''
-with a.config.open('x',encoding='utf-8') as f:f.write(xml)
-print('Created',a.config,'VDI UUID',disk)
+with a.config.open("x", encoding="utf-8") as f:
+    f.write(xml)
+print("Created", a.config, "VDI UUID", disk)

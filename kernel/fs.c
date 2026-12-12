@@ -1,48 +1,95 @@
 #include "core.h"
-/* PrismFS: immutable pageable extents, scratch files and two persistent banks.
- * A commit writes to the inactive bank and publishes its header last. */
+/* PrismFS 2. System volumes are immutable. Each personal-root slot has
+ * a directory plus an ordered CRC-protected page map. Both generations
+ * share unmodified blocks. Invalidate the other slot before reuse. */
 #define TABLE_LBA 2048
-#define BANK_SECTORS 32768
-#define DOC_LIMIT 96
-#define HEAD_SECT (1 + DOC_LIMIT)
+#define DOC_LIMIT 4096
+#define LIMIT 131072u
+#define META (8 + DOC_LIMIT + LIMIT / 64)
 #define MAXFILE (1UL << 30)
 struct PACK Header {
     char tag[8];
-    u32 files, base, generation, crc;
-    u32 guard;
-    char reserved[484];
+    u32 files, base, generation, crc, pages, mapcrc, next, guard;
+    u8 padding[472];
 };
 struct PACK Entry {
     char name[480];
     u32 lba, size, mode;
     u64 stamp;
     u32 data_crc;
-    u8 reserved[8];
+    u64 id;
 };
-_Static_assert(sizeof(struct Header) == 512, "Prism header");
-/* The base word is an LBA on the read-only volume and a feature word
- * in document headers. Flag 0 remains readable for the early preview. */
-#define BANK_CHECKED 1u
-#define FNV_INITIAL 2166136261u
-_Static_assert(sizeof(struct Entry) == 512, "Prism index");
+struct Part {
+    u32 block, crc;
+};
+_Static_assert(sizeof(struct Header) == 512, "header");
+_Static_assert(sizeof(struct Entry) == 512, "directory");
 static Node pool[MAXNODES];
-static int last;
-static u32 db, generation;
-static int dirty, active, loading;
-static struct Entry records[DOC_LIMIT];
+static int last, dirty, active, loading, recount = 1;
+static u32 db, generation, nextid = 1;
+static struct Entry records[DOC_LIMIT] AL(4096);
+static struct Part map_a[LIMIT] AL(4096), map_b[LIMIT] AL(4096);
+static struct Part *old = map_a, *fresh = map_b;
+static u32 nold, crctab[256];
+static u8 inuse[LIMIT * 2], slice[65536] AL(65536);
+static u32 fixed_entries;
+static int witnessed;
+static u32 body(void) {
+    return db + 2 * META;
+}
+static void crc_init(void) {
+    for (u32 i = 0; i < 256; i++) {
+        u32 c = i;
+        for (int j = 0; j < 8; j++)
+            c = (c >> 1) ^ (0xedb88320u & -(c & 1));
+        crctab[i] = c;
+    }
+}
+static u32 checksum(const void *p, u32 n) {
+    const u8 *b = p;
+    u32 x = ~0u;
+    while (n--)
+        x = crctab[(x ^ *b++) & 255] ^ (x >> 8);
+    return ~x;
+}
+static int rooted(const char *s) {
+    return equ(s, DOCS) || prefix(s, DOCS "/");
+}
+static int below(const char *s, const char *root) {
+    return prefix(s, root) && s[strlen(root)] == '/';
+}
+static int immutable(const char *s) {
+    return equ(s, "/usr") || equ(s, "/lib") || equ(s, "/lib64") || equ(s, "/etc") || prefix(s, "/etc/") ||
+           equ(s, "/system") || prefix(s, "/system/") || prefix(s, "/usr/") || prefix(s, "/lib/") ||
+           prefix(s, "/lib64/");
+}
+/* A usable fallback may be the last recoverable copy. Never publish over it. */
+static int frozen(void) {
+    return hw.fs_health != 0;
+}
+static int damaged(void) {
+    hw.fs_health = 2;
+    logk("Prism locked read-only after IO or checksum error\n");
+    return -EIO;
+}
+static int valid_path(const char *s) {
+    if (!prefix(s, DOCS "/") || strlen(s) >= 480)
+        return 0;
+    for (const char *a = s + sizeof(DOCS);;) {
+        const char *b = strchr(a, '/');
+        int n = b ? b - a : strlen(a);
+        if (!n || n > 255 || (n == 1 && *a == '.') || (n == 2 && *a == '.' && a[1] == '.'))
+            return 0;
+        if (!b)
+            return 1;
+        a = b + 1;
+    }
+}
 static u32 hash(const char *s) {
     u32 a = 5381;
     while (*s)
         a = (a * 33) ^ (u8)*s++;
     return a;
-}
-static u32 hash_bytes(u32 h, void *p, size_t n) {
-    for (u8 *a = p; n--; a++)
-        h = (h ^ *a) * 16777619;
-    return h;
-}
-static u32 checksum(void *p, size_t n) {
-    return hash_bytes(FNV_INITIAL, p, n);
 }
 static void nameit(Node *n, const char *name) {
     cpy(n->path, name, MAXPATH);
@@ -60,6 +107,8 @@ Node *newnode(const char *name, int mode, int kind) {
         if (!pool[i].live) {
             Node *n = &pool[i];
             *n = (Node){.live = 1, .mode = mode, .kind = kind, .mtime = clk(0) / NS};
+            if (!loading)
+                n->access_sec = n->change_sec = n->mtime;
             nameit(n, name);
             last = max(last, i + 1);
             return n;
@@ -75,8 +124,12 @@ static int persistent(Node *n) {
 static int doc_room(const char *name, u64 size, Node *src, Node *dst) {
     if (loading || !prefix(name, DOCS "/"))
         return 0;
-    if (strlen(name) >= sizeof records[0].name)
+    if (frozen())
+        return -EROFS;
+    if (!valid_path(name))
         return -ENAMETOOLONG;
+    if (!nextid || nextid == UINT32_MAX)
+        return -EOVERFLOW;
     if (size > hw.fs_max)
         return -ENOSPC;
     u64 bytes = UP(size);
@@ -92,8 +145,14 @@ static int doc_room(const char *name, u64 size, Node *src, Node *dst) {
     return 0;
 }
 void fs_changed(Node *n) {
-    if (!loading && persistent(n))
+    if (!loading && n)
+        n->change_sec = clk(0) / NS;
+    if (!loading && persistent(n)) {
         dirty = 1;
+        recount = 1;
+        if (!n->object_id && nextid)
+            n->object_id = nextid++;
+    }
 }
 void acquire(Node *n) {
     if (n)
@@ -106,10 +165,37 @@ void release(Node *n) {
         panic("inode refs %s", n->path);
     if (!n->refs && n->live == 2) {
         resize(n, 0);
+        if (n->retired) {
+            for (unsigned j = 0; j < 256; j++)
+                drop(n->retired[j]);
+            drop(n->retired);
+            n->retired = NULL;
+        }
         drop(n->indirect);
         n->indirect = NULL;
         n->live = 0;
     }
+}
+/* Keep open-but-unlinked descriptors independent of the next root map. */
+static struct Part backing(Node *n, u32 k) {
+    if (n->retired)
+        return n->retired[k / 512][k % 512];
+    return old[n->map_start + k];
+}
+static int detach(Node *n) {
+    if (!n || !n->refs || !n->map_count || n->retired)
+        return 0;
+    /* Pin just the page identifiers. A 512 MiB open-but-unlinked object
+  * costs at most 257 extra RAM pages, not 131072. */
+    if ((n->map_count + 511) / 512 + 4097u > (u32)nfree)
+        return -ENOMEM;
+    n->retired = page();
+    for (u32 i = 0; i < n->map_count; i += 512) {
+        n->retired[i / 512] = page();
+        memcpy(n->retired[i / 512], old + n->map_start + i,
+               min(n->map_count - i, 512u) * sizeof(struct Part));
+    }
+    return 0;
 }
 void nuke(Node *n) {
     if (n) {
@@ -154,6 +240,11 @@ static void fetch_page(u32 lba, void *page) {
     }
     memcpy(page, cache[index] + 512 * (lba - sector), PAGE);
 }
+static int page_read(struct Part p, void *to) {
+    if (p.block >= 2 * LIMIT || block_io(body() + p.block * 8, 8, to, 0) || checksum(to, PAGE) != p.crc)
+        return damaged();
+    return 0;
+}
 u32 npage(Node *n, u64 off, int make) {
     u32 *p = slot(n, off, make);
     if (!p)
@@ -162,6 +253,10 @@ u32 npage(Node *n, u64 off, int make) {
         *p = palloc();
         if (n->disk && off < n->len)
             fetch_page(n->disk + DN(off) / 512, ptr(*p));
+        else if (off / PAGE < n->map_count && page_read(backing(n, off / PAGE), ptr(*p))) {
+            pfree(*p);
+            *p = 0;
+        }
     }
     return *p;
 }
@@ -170,11 +265,15 @@ int resize(Node *n, u64 size) {
         return -EFBIG;
     if (n->disk)
         return -EROFS;
+    if (persistent(n) && frozen())
+        return -EROFS;
     if (size > n->len && persistent(n)) {
         int error = doc_room(n->path, size, n, NULL);
         if (error)
             return error;
     }
+    if (size < n->len && size % PAGE && size / PAGE < n->map_count && !npage(n, size, 1))
+        return -EIO;
     if (size < n->len && n->indirect) {
         if (size % PAGE) {
             u32 a = npage(n, size, 0);
@@ -194,7 +293,11 @@ int resize(Node *n, u64 size) {
                 }
             }
     }
+    if (size != n->len)
+        n->mtime = clk(0) / NS;
+    n->map_count = min((u64)n->map_count, UP(size) / PAGE);
     n->len = size;
+    n->touched = 1;
     fs_changed(n);
     return 0;
 }
@@ -206,13 +309,19 @@ i64 nread(Node *n, u64 off, void *b, u64 size) {
     while (done < size) {
         u64 k = min(PAGE - (off % PAGE), size - done);
         u32 p = npage(n, off, !!n->disk);
-        if (!p)
+        if (!p && off / PAGE < n->map_count) {
+            if (page_read(backing(n, off / PAGE), slice))
+                return -EIO;
+            memcpy(b + done, slice + off % PAGE, k);
+        } else if (!p)
             memset(b + done, 0, k);
         else
             memcpy(b + done, ptr(p) + off % PAGE, k);
         done += k;
         off += k;
     }
+    if (done)
+        n->access_sec = clk(0) / NS;
     return done;
 }
 i64 nwrite(Node *n, u64 off, const void *b, u64 size) {
@@ -222,6 +331,10 @@ i64 nwrite(Node *n, u64 off, const void *b, u64 size) {
         return -EFBIG;
     if (!size)
         return 0;
+    if (persistent(n) && frozen())
+        return -EROFS;
+    if ((persistent(n) || prefix(n->path, "/tmp/.as-")) && nfree < 8192 + (int)(UP(size) / PAGE))
+        return -ENOMEM;
     if (off + size > n->len && persistent(n)) {
         int error = doc_room(n->path, off + size, n, NULL);
         if (error)
@@ -238,6 +351,7 @@ i64 nwrite(Node *n, u64 off, const void *b, u64 size) {
         off += k;
     }
     n->len = max(n->len, off);
+    n->touched = 1;
     n->mtime = clk(0) / NS;
     fs_changed(n);
     return done;
@@ -257,150 +371,339 @@ static Node *dir(const char *path) {
         n = newnode(path, S_IFDIR | 0755, 0);
     return n;
 }
-/* Only the chosen candidate is read in depth. No file is exposed until
- * the entire directory and, on new disks, every payload have been checked.
- * FNV detects accidental damage, not malicious changes or replay. */
-static int bank_valid(int bank, struct Header *h) {
-    u32 start = db + bank * BANK_SECTORS;
-    static u8 scratch[PAGE] AL(4096);
-    if (memcmp(h->tag, "ASTBANK2", 8) || h->files > DOC_LIMIT)
+/* The header and page map are disjoint. Neither is trusted until checked. */
+static int sectors_io(u32 lba, u32 sectors, void *p, int wr) {
+    while (sectors) {
+        u32 n = min(sectors, 96u);
+        if (block_io(lba, n, p, wr))
+            return -EIO;
+        lba += n;
+        sectors -= n;
+        p += n * 512;
+    }
+    return 0;
+}
+static int valid_root(u32 bank, struct Header *h) {
+    u32 start = db + bank * META;
+    if (memcmp(h->tag, "PRISMC02", 8) || h->files > DOC_LIMIT || h->base != 2 || h->pages > LIMIT ||
+        !h->next || checksum(h, 36) != h->guard)
         return 0;
-    if (h->base == BANK_CHECKED) {
-        if (h->guard != checksum(h, offsetof(struct Header, guard)))
-            return 0;
-    } else if (h->base || h->guard)
+    if (sectors_io(start + 8, h->files, records, 0) || checksum(records, h->files * 512) != h->crc)
         return 0;
-    if (h->files)
-        disk_io(start + 1, h->files, records, 0);
-    if (checksum(records, h->files * 512) != h->crc)
+    if (sectors_io(start + 8 + DOC_LIMIT, (h->pages + 63) / 64, old, 0) ||
+        checksum(old, h->pages * 8) != h->mapcrc)
         return 0;
-    u32 off = start + HEAD_SECT;
-    for (unsigned i = 0; i < h->files; i++) {
+    memset(inuse, 0, sizeof inuse);
+    u32 index = 0;
+    for (u32 i = 0; i < h->files; i++) {
         struct Entry *e = records + i;
-        if (e->name[479] || !prefix(e->name, DOCS "/") || !e->name[sizeof(DOCS)] || e->size > hw.fs_max ||
-            e->lba != off || off + UP(e->size) / 512 > start + BANK_SECTORS ||
-            !(S_ISREG(e->mode) || (S_ISDIR(e->mode) && !e->size)))
+        u32 len = UP(e->size) / PAGE;
+        if (e->stamp > INT64_MAX || e->size > LIMIT * PAGE || e->name[479] || !valid_path(e->name) ||
+            !e->id || e->id >= h->next || e->lba != index || len > h->pages - index ||
+            !(S_ISREG(e->mode) || (S_ISDIR(e->mode) && !e->size)) ||
+            checksum(old + index, len * 8) != e->data_crc)
             return 0;
-        for (const char *s = e->name + sizeof(DOCS);;) {
-            const char *end = strchr(s, '/');
-            size_t len = end ? (size_t)(end - s) : strlen(s);
-            if (!len || (len == 1 && *s == '.') || (len == 2 && s[0] == '.' && s[1] == '.'))
+        const char *sep = strrchr(e->name, '/');
+        int pl = sep - e->name, par = pl == (int)strlen(DOCS);
+        for (u32 j = 0; j < h->files; j++) {
+            struct Entry *v = records + j;
+            if (v->name[479])
                 return 0;
-            if (!end)
-                break;
-            s = end + 1;
+            if (j < i && (e->id == v->id || equ(e->name, v->name)))
+                return 0;
+            if (!par && S_ISDIR(v->mode) && strlen(v->name) == (u64)pl && !memcmp(v->name, e->name, pl))
+                par = 1;
         }
-        for (unsigned j = 0; j < i; j++)
-            if (equ(e->name, records[j].name))
+        if (!par)
+            return 0;
+        index += len;
+    }
+    if (index != h->pages)
+        return 0;
+    /* Verify before exposing any inode. Use a bounded read-ahead window. */
+    for (u32 i = 0; i < h->pages;) {
+        u32 k = 1, b = old[i].block;
+        if (b >= LIMIT * 2)
+            return 0;
+        while (k < 16 && i + k < h->pages && b + k < LIMIT * 2 && old[i + k].block == b + k)
+            k++;
+        if (block_io(body() + 8 * b, 8 * k, slice, 0))
+            return 0;
+        for (u32 j = 0; j < k; j++)
+            if (inuse[b + j]++ || checksum(slice + j * PAGE, PAGE) != old[i + j].crc)
                 return 0;
-        if (h->base == BANK_CHECKED) {
-            u32 crc = FNV_INITIAL;
-            for (unsigned j = 0; j < e->size; j += PAGE) {
-                disk_io(off + j / 512, PAGE / 512, scratch, 0);
-                crc = hash_bytes(crc, scratch, min(PAGE, e->size - j));
-            }
-            if (crc != e->data_crc)
-                return 0;
-        }
-        off += UP(e->size) / 512;
+        i += k;
     }
     return 1;
 }
 static void load_docs(void) {
-    struct Header h[2];
+    struct Header h[2] = {};
+    u8 zero[512] = {};
+    int has[2];
+    for (int i = 0; i < 2; i++) {
+        if (block_io(db + i * META, 1, h + i, 0)) {
+            damaged();
+            return;
+        }
+        has[i] = !!memcmp(h + i, zero, 512);
+    }
+    struct Header witness;
+    if (block_io(db + 1, 1, &witness, 0)) {
+        damaged();
+        return;
+    }
+    witnessed = !memcmp(witness.tag, "PRISMW02", 8);
+    if (!has[0] && !has[1]) {
+        if (memcmp(&witness, zero, 512))
+            damaged();
+        return;
+    }
     for (int i = 0; i < 2; i++)
-        disk_io(db + i * BANK_SECTORS, 1, h + i, 0);
-    int candidate = (int32_t)(h[1].generation - h[0].generation) > 0;
-    active = candidate;
-    if (!bank_valid(active, h + active)) {
-        if (!memcmp(h[active].tag, "ASTBANK2", 8))
-            logk("Prism rejected bank %d, trying alternate\n", active);
+        if (has[i] && (memcmp(h[i].tag, "PRISMC02", 8) || checksum(&h[i], 36) != h[i].guard))
+            hw.fs_health = 1;
+    active = has[1] && (!has[0] || (int32_t)(h[1].generation - h[0].generation) > 0);
+    if (!valid_root(active, &h[active])) {
+        if (has[active]) {
+            hw.fs_health = 1;
+            logk("Prism rejected root %d, trying alternate\n", active);
+        }
         active = !active;
-        if (!bank_valid(active, h + active)) {
-            active = 0;
+        if (!valid_root(active, &h[active])) {
+            damaged();
             return;
         }
     }
-    generation = h[active].generation;
-    for (int i = 0; i < h[active].files; i++) {
-        struct Entry *e = &records[i];
-        if (!prefix(e->name, DOCS "/") || e->name[479] || e->size > hw.fs_max)
-            continue;
-        Node *n = lookup(e->name);
-        if (!n)
-            n = newnode(e->name, e->mode, 0);
-        if (!n || n->disk)
-            continue;
-        resize(n, e->size);
+    if (hw.fs_health)
+        logk("Prism fallback mounted read-only\n");
+    struct Header *r = h + active;
+    generation = r->generation;
+    nextid = r->next;
+    nold = r->pages;
+    for (u32 i = 0; i < r->files; i++) {
+        struct Entry *e = records + i;
+        Node *n = newnode(e->name, e->mode, 0);
+        if (!n) {
+            damaged();
+            return;
+        }
+        n->len = e->size;
         n->mtime = e->stamp;
-        for (int j = 0; j < e->size; j += 4096)
-            disk_io(e->lba + j / 512, 8, ptr(npage(n, j, 1)), 0);
-        hw.fs_used += n->len;
+        n->object_id = e->id;
+        n->map_start = e->lba;
+        n->map_count = UP(e->size) / PAGE;
     }
-    logk("Prism restored generation %u, %d bytes\n", generation, hw.fs_used);
+    logk("Prism restored generation %u, %u entries, %u blocks\n", generation, r->files, r->pages);
 }
+void volume_info(void) {
+    if (recount) {
+        hw.fs_used = hw.fs_alloc = hw.fs_entries = 0;
+        for (int i = 0; i < last; i++)
+            if (persistent(pool + i)) {
+                hw.fs_used += pool[i].len;
+                hw.fs_alloc += UP(pool[i].len);
+                hw.fs_entries++;
+            }
+        recount = 0;
+    }
+    hw.fs_generation = generation;
+    static u64 then;
+    if (hw.uptime >= then) {
+        then = hw.uptime + 500;
+        int p = 0, t = 0;
+        for (int i = 0; i < MAXPROC; i++)
+            p += !!procs[i].pid;
+        for (int i = 0; i < MAXTASK; i++)
+            t += !!tasks[i].state;
+        extern int used_desc(void);
+        hw.processes = p;
+        hw.tasks = t;
+        hw.descriptors = used_desc();
+    }
+}
+static Node *pending[DOC_LIMIT];
 int sync_docs(void) {
     if (!dirty)
         return 0;
-    u32 start = db + (!active) * BANK_SECTORS;
-    u32 off = start + HEAD_SECT;
-    int count = 0, used = 0;
-    for (int i = 0; i < last; i++)
-        if (persistent(pool + i)) {
-            Node *n = pool + i;
-            if (count >= DOC_LIMIT || off + UP(n->len) / 512 > start + BANK_SECTORS || strlen(n->path) >= 480)
-                return -ENOSPC;
-            struct Entry *e = records + count++;
-            *e = (struct Entry){.lba = off, .size = n->len, .mode = n->mode, .stamp = n->mtime};
-            cpy(e->name, n->path, sizeof e->name);
-            off += UP(n->len) / 512;
-            used += n->len;
+    if (frozen())
+        return -EROFS;
+    u32 start = db + (!active) * META;
+    u32 i = 0, ix = 0, seek = 0, written = 0;
+    struct Header blank = {};
+    memset(inuse, 0, sizeof inuse);
+    for (u32 j = 0; j < nold; j++)
+        inuse[old[j].block] = 1;
+    u32 reserved = nold;
+    for (int j = 0; j < last; j++) {
+        Node *n = pool + j;
+        if (n->live == 2 && n->retired)
+            for (u32 k = 0; k < n->map_count; k++) {
+                u32 b = backing(n, k).block;
+                if (!inuse[b]) {
+                    inuse[b] = 1;
+                    reserved++;
+                }
+            }
+    }
+    for (int j = 0; j < last; j++) {
+        Node *n = pool + j;
+        if (!persistent(n))
+            continue;
+        u32 np = UP(n->len) / PAGE;
+        if (i == DOC_LIMIT || np > LIMIT - ix || !valid_path(n->path))
+            return -ENOSPC;
+        struct Entry *e = &records[i];
+        *e =
+            (struct Entry){.size = n->len, .mode = n->mode, .lba = ix, .stamp = n->mtime, .id = n->object_id};
+        cpy(e->name, n->path, sizeof e->name);
+        pending[i++] = n;
+        ix += np;
+    }
+    if (!nextid)
+        return -EOVERFLOW;
+    if (reserved + ix > 2 * LIMIT) {
+        u32 need = 0;
+        for (u32 j = 0; j < i; j++) {
+            Node *n = pending[j];
+            for (u32 k = 0; k < UP(n->len) / PAGE; k++) {
+                if (k >= n->map_count || npage(n, k * PAGE, 0))
+                    need++;
+            }
         }
-    struct Header h = {.tag = "ASTBANK2", .files = count, .base = BANK_CHECKED, .generation = generation + 1};
-    struct Header empty = {};
-    disk_io(start, 1, &empty, 1);
-    for (int i = 0; i < count; i++) {
-        struct Entry *e = records + i;
-        Node *n = lookup(e->name);
-        e->data_crc = FNV_INITIAL;
-        for (unsigned j = 0; j < e->size; j += PAGE) {
-            void *p = ptr(npage(n, j, 1));
-            e->data_crc = hash_bytes(e->data_crc, p, min(PAGE, e->size - j));
-            disk_io(e->lba + j / 512, PAGE / 512, p, 1);
+        if (reserved + need > 2 * LIMIT)
+            return -EBUSY;
+    }
+    if (block_io(start, 1, &blank, 1) || flush_ide())
+        return damaged();
+    for (u32 j = 0; j < i; j++) {
+        Node *n = pending[j];
+        struct Entry *e = records + j;
+        u32 np = UP(n->len) / PAGE;
+        for (u32 k = 0; k < np; k++) {
+            struct Part *r = &fresh[e->lba + k];
+            u32 a = npage(n, k * PAGE, 0);
+            if (k < n->map_count && !a) {
+                *r = old[n->map_start + k];
+                continue;
+            }
+            void *p = a ? ptr(a) : slice;
+            if (!a)
+                memset(slice, 0, PAGE);
+            r->crc = checksum(p, PAGE);
+            /* A CRC match is not a content comparison. A mapped page can be
+       * dirty even if it hashes to the same value as its predecessor. */
+            if (k < n->map_count && old[n->map_start + k].crc == r->crc) {
+                struct Part same = old[n->map_start + k];
+                if (page_read(same, slice))
+                    return -EIO;
+                if (!memcmp(slice, p, PAGE)) {
+                    *r = same;
+                    continue;
+                }
+            }
+            while (seek < LIMIT * 2 && inuse[seek])
+                seek++;
+            if (seek == LIMIT * 2)
+                return damaged();
+            r->block = seek++;
+            if (block_io(body() + r->block * 8, 8, p, 1))
+                return damaged();
+            written++;
+        }
+        e->data_crc = checksum(fresh + e->lba, np * 8);
+    }
+    struct Header r = {.tag = "PRISMC02",
+                       .files = i,
+                       .base = 2,
+                       .generation = generation + 1,
+                       .crc = checksum(records, 512 * i),
+                       .pages = ix,
+                       .mapcrc = checksum(fresh, ix * 8),
+                       .next = nextid};
+    r.guard = checksum(&r, 36);
+    if (ix % 64)
+        memset(fresh + ix, 0, 8 * (64 - ix % 64));
+    if (sectors_io(start + 8, i, records, 1) || sectors_io(start + 8 + DOC_LIMIT, (ix + 63) / 64, fresh, 1) ||
+        flush_ide() || block_io(start, 1, &r, 1) || flush_ide() || block_io(start, 1, &blank, 0) ||
+        memcmp(&blank, &r, sizeof r))
+        return damaged();
+    for (u32 j = 0; j < i; j++) {
+        Node *n = pending[j];
+        n->map_start = records[j].lba;
+        n->map_count = UP(n->len) / PAGE;
+        if (n->touched && n->indirect) {
+            for (u32 k = 0; k < n->map_count; k++) {
+                u32 *p = slot(n, k * PAGE, 0);
+                if (p && *p && pfrefs(*p) == 1) {
+                    pfree(*p);
+                    *p = 0;
+                }
+            }
+            n->touched = 0;
         }
     }
-    h.crc = checksum(records, count * 512);
-    h.guard = checksum(&h, offsetof(struct Header, guard));
-    if (count)
-        disk_io(start + 1, count, records, 1);
-    disk_io(start, 1, &h, 1);
-    generation++;
+    if (!witnessed) {
+        struct Header witness = {.tag = "PRISMW02"};
+        if (block_io(db + 1, 1, &witness, 1) || flush_ide())
+            return damaged();
+        witnessed = 1;
+    }
+    struct Part *swap = old;
+    old = fresh;
+    fresh = swap;
+    nold = ix;
     active = !active;
-    hw.fs_used = used;
+    generation++;
     dirty = 0;
-    logk("Prism commit %d, %d files, %d bytes\n", generation, count, used);
+    volume_info();
+    logk("Prism commit %u, %u records, %u bytes, %u new blocks\n", generation, i, hw.fs_used, written);
     return 0;
 }
 void fs_init(void) {
+    crc_init();
     loading = 1;
     struct Header h;
     disk_io(TABLE_LBA, 1, &h, 0);
-    if (memcmp(h.tag, "ASTERFS2", 8) || h.files > MAXNODES - 128)
+    if (memcmp(h.tag, "ASTERFS3", 8) || h.files > MAXNODES - 128)
         panic("PrismFS superblock not found (use IDE primary master)");
+    /* Reject incompatible geometry before considering any personal writes.
+     * Compare with both the BIOS partition and the fixed table end. */
     db = h.base;
-    hw.fs_max = DN((BANK_SECTORS - HEAD_SECT) * 512);
+    fixed_entries = h.files;
+    u8 mbr[512];
+    u32 first, count;
+    disk_io(0, 1, mbr, 0);
+    memcpy(&first, mbr + 454, 4);
+    memcpy(&count, mbr + 458, 4);
+    u64 end = (u64)db + 2 * META + 16 * LIMIT;
+    if (first != TABLE_LBA || count >= (1u << 28) - TABLE_LBA || end > (u64)first + count || db % 8 ||
+        !h.files || db < TABLE_LBA + 1 + h.files || h.files > MAXNODES - DOC_LIMIT - 128)
+        panic("Prism invalid partition; refusing to mount");
+    u32 extent = (TABLE_LBA + 1 + h.files + 7) & ~7u;
+    hw.fs_max = LIMIT * PAGE;
+    hw.fs_limit = DOC_LIMIT;
     for (u32 i = 0; i < h.files;) {
-        int k = min(h.files - i, DOC_LIMIT);
+        int k = min(h.files - i, 96);
         disk_io(TABLE_LBA + 1 + i, k, records, 0);
         for (int j = 0; j < k; j++) {
             struct Entry *e = &records[j];
+            if (e->name[479] || *e->name != '/' || rooted(e->name) || lookup(e->name) ||
+                (!S_ISREG(e->mode) && (!S_ISDIR(e->mode) || e->size)) ||
+                (e->size ? (e->lba != extent || e->size > MAXFILE) : e->lba != 0))
+                panic("Prism invalid fixed extent");
+            extent += ((u64)e->size + 4095) / 4096 * 8;
+            if (extent > db)
+                panic("Prism system overlaps personal root");
             Node *n = newnode(e->name, e->mode, 0);
+            if (!n)
+                panic("Prism system index full");
             n->len = e->size;
             n->disk = e->lba;
             n->mtime = e->stamp;
         }
         i += k;
     }
+    if (extent != db)
+        panic("Prism fixed table end mismatch");
     logk("Prism %d system objects, bank sector %u\n", h.files, db);
     const char *dirs[] = {"/",
                           "/dev",
@@ -448,6 +751,7 @@ void fs_init(void) {
     putdata("/etc/resolv.conf", "nameserver 10.0.2.3\noptions timeout:2 attempts:2\n");
     load_docs();
     loading = 0;
+    volume_info();
 }
 int pathof(char *buf, int fd, const char *path) {
     if (!path || !*path)
@@ -508,7 +812,8 @@ static Node *parent(const char *s) {
     if (!p || p == b)
         return lookup("/");
     *p = 0;
-    return lookup(b);
+    Node *n = lookup(b);
+    return n && S_ISDIR(n->mode) ? n : NULL;
 }
 static Node *resolve(const char *b) {
     if (equ(b, "/proc/self/exe"))
@@ -521,14 +826,28 @@ static Node *resolve(const char *b) {
     }
     return lookup(b);
 }
+static void touch_parent(const char *b) {
+    Node *d = parent(b);
+    if (d && persistent(d)) {
+        d->mtime = clk(0) / NS;
+        fs_changed(d);
+    }
+}
 int diropen(int fd, const char *s, int flags, int mode) {
     char b[MAXPATH];
     int rc = pathof(b, fd, s);
     if (rc)
         return rc;
     Node *n = resolve(b);
+    if ((flags & O_ACCMODE) == 3)
+        return -EINVAL;
+    if ((flags & O_TRUNC) && (flags & O_ACCMODE) == O_RDONLY)
+        return -EACCES;
     if (n && ((flags & O_CREAT) && (flags & O_EXCL)))
         return -EEXIST;
+    if (!loading && ((flags & O_ACCMODE) != O_RDONLY || (flags & (O_CREAT | O_TRUNC))) &&
+        (immutable(b) || (rooted(b) && frozen())))
+        return -EROFS;
     if (!n && (flags & O_CREAT)) {
         if (!parent(b))
             return -ENOENT;
@@ -538,11 +857,14 @@ int diropen(int fd, const char *s, int flags, int mode) {
         if (!n)
             return -ENOSPC;
         fs_changed(n);
+        touch_parent(b);
     }
     if (!n)
         return -ENOENT;
     if ((flags & O_DIRECTORY) && !S_ISDIR(n->mode))
         return -ENOTDIR;
+    if (S_ISDIR(n->mode) && (flags & O_ACCMODE) != O_RDONLY)
+        return -EISDIR;
     if (n->disk && (flags & O_ACCMODE) != O_RDONLY)
         return -EROFS;
     if (equ(b, "/proc/self/maps"))
@@ -554,7 +876,8 @@ int diropen(int fd, const char *s, int flags, int mode) {
         putdata(b, mb);
     }
     if ((flags & O_TRUNC) && !S_ISDIR(n->mode))
-        resize(n, 0);
+        if ((rc = resize(n, 0)))
+            return rc;
     Desc *d = desc(D_FILE, flags);
     if (!d)
         return -ENFILE;
@@ -588,15 +911,18 @@ int meta(int fd, const char *name, struct stat *st, int flags) {
     }
     if (!n)
         return -ENOENT;
-    st->st_dev = 1;
-    st->st_ino = 2 + n - pool;
+    st->st_dev = persistent(n) || equ(n->path, DOCS) ? 2 : n->disk || immutable(n->path) ? 1 : 3;
+    st->st_ino = n->object_id ? (u64)n->object_id + MAXNODES + 1 : 2 + n - pool;
     st->st_mode = n->mode;
     st->st_uid = st->st_gid = 1000;
     st->st_nlink = 1;
     st->st_size = n->len;
-    st->st_blocks = (n->len + 511) / 512;
+    st->st_blocks = UP(n->len) / 512;
     st->st_blksize = 4096;
-    st->st_atime = st->st_mtime = st->st_ctime = n->mtime;
+    /* Do not copy mtime into unrelated fields. Only mtime is durable. */
+    st->st_atime = n->access_sec;
+    st->st_ctime = n->change_sec;
+    st->st_mtime = n->mtime;
     return 0;
 }
 static const char *child(Node *dir, Node *n) {
@@ -623,7 +949,7 @@ int listdir(Desc *d, void *b, int len) {
         if (pos + k > len)
             break;
         struct dirent64 *e = b + pos;
-        e->d_ino = 2 + n - pool;
+        e->d_ino = n->object_id ? (u64)n->object_id + MAXNODES + 1 : 2 + n - pool;
         e->d_off = i + 1;
         e->d_reclen = k;
         e->d_type = (n->mode & S_IFMT) >> 12;
@@ -663,6 +989,9 @@ int pathop(int op, int fd, const char *s, int newfd, const char *t, int mode) {
     if (rc)
         return rc;
     Node *n = lookup(b);
+    if (op != SYS_chdir &&
+        (equ(b, DOCS) || equ(b, "/") || below(DOCS, b) || immutable(b) || (frozen() && rooted(b))))
+        return -EROFS;
     if (op == SYS_mkdir) {
         if (n)
             return -EEXIST;
@@ -674,6 +1003,7 @@ int pathop(int op, int fd, const char *s, int newfd, const char *t, int mode) {
         if (!n)
             return -ENOSPC;
         fs_changed(n);
+        touch_parent(b);
         return 0;
     }
     if (!n)
@@ -694,14 +1024,23 @@ int pathop(int op, int fd, const char *s, int newfd, const char *t, int mode) {
                 if (child(n, pool + i))
                     return -ENOTEMPTY;
         }
+        if (!S_ISDIR(n->mode) && op == SYS_rmdir)
+            return -ENOTDIR;
+        if ((rc = detach(n)))
+            return rc;
+        touch_parent(b);
         nuke(n);
         return 0;
     }
     if (op == SYS_link) {
+        if (rooted(b) || S_ISDIR(n->mode))
+            return -ENOTSUP;
         if ((rc = pathof(z, newfd, t)))
             return rc;
         if (!parent(z))
             return -ENOENT;
+        if (rooted(z) || immutable(z))
+            return -ENOTSUP;
         if (lookup(z))
             return -EEXIST;
         if (n->len > 4096)
@@ -721,9 +1060,18 @@ int pathop(int op, int fd, const char *s, int newfd, const char *t, int mode) {
             return rc;
         if (!parent(z))
             return -ENOENT;
+        if (immutable(z) || equ(z, DOCS))
+            return -EROFS;
+        if (mode & ~1)
+            return -EINVAL;
         Node *o = lookup(z);
         if (o == n)
             return 0;
+        int tree = S_ISDIR(n->mode);
+        if ((rooted(b) && !rooted(z)) || (tree && rooted(b) != rooted(z)))
+            return -EXDEV;
+        if (tree && below(z, b))
+            return -EINVAL;
         if ((rc = doc_room(z, n->len, n, o)))
             return rc;
         if (o) {
@@ -731,14 +1079,185 @@ int pathop(int op, int fd, const char *s, int newfd, const char *t, int mode) {
                 return -EROFS;
             if (mode & 1)
                 return -EEXIST;
+            if (tree != !!S_ISDIR(o->mode))
+                return tree ? -ENOTDIR : -EISDIR;
+            if (tree)
+                for (int i = 0; i < last; i++)
+                    if (child(o, pool + i))
+                        return -ENOTEMPTY;
+        }
+        int x = strlen(b), y = strlen(z);
+        if (tree)
+            for (int i = 0; i < last; i++) {
+                Node *v = pool + i;
+                if (v->live == 1 && below(v->path, b) &&
+                    strlen(v->path) - x + y >= (rooted(z) ? 480 : MAXPATH))
+                    return -ENAMETOOLONG;
+            }
+        /* Never detach a still-live map on a rejected long-path rename. */
+        if (o) {
+            if ((rc = detach(o)))
+                return rc;
+            if (prefix(b, "/tmp/.as-save-"))
+                n->object_id = o->object_id;
             nuke(o);
         }
+        touch_parent(b);
+        touch_parent(z);
         fs_changed(n);
         nameit(n, z);
         fs_changed(n);
+        if (tree) {
+            char tmp[MAXPATH];
+            for (int i = 0; i < last; i++) {
+                Node *v = pool + i;
+                if (v->live == 1 && below(v->path, b)) {
+                    memcpy(tmp, z, y);
+                    cpy(tmp + y, v->path + x, MAXPATH - y);
+                    nameit(v, tmp);
+                    fs_changed(v);
+                }
+            }
+            for (int j = 0; j < MAXPROC; j++)
+                if (procs[j].pid && (equ(procs[j].cwd, b) || below(procs[j].cwd, b))) {
+                    memcpy(tmp, z, y);
+                    cpy(tmp + y, procs[j].cwd + x, MAXPATH - y);
+                    cpy(procs[j].cwd, tmp, MAXPATH);
+                }
+        }
         return 0;
     }
     if (op == SYS_truncate)
-        return resize(n, mode);
+        return S_ISDIR(n->mode) ? -EISDIR : resize(n, mode);
     return -ENOSYS;
+}
+
+static Node *stat_node(int fd, const char *name) {
+    char b[MAXPATH];
+    if (name)
+        return pathof(b, fd, name) ? NULL : resolve(b);
+    Desc *d = fdget(fd);
+    return d ? d->file : NULL;
+}
+int volstat(int fd, const char *name, struct statfs *s) {
+    if (!USER_OK(s, sizeof *s))
+        return -EFAULT;
+    Node *n = stat_node(fd, name);
+    if (!n)
+        return -ENOENT;
+    volume_info();
+    memset(s, 0, sizeof(*s));
+    s->f_type = 0x41535452;
+    s->f_frsize = s->f_bsize = PAGE;
+    s->f_namelen = 255;
+    if (rooted(n->path)) {
+        s->f_blocks = LIMIT;
+        s->f_bfree = LIMIT - hw.fs_alloc / PAGE;
+        s->f_bavail = frozen() ? 0 : s->f_bfree;
+        s->f_files = DOC_LIMIT;
+        s->f_ffree = DOC_LIMIT - hw.fs_entries;
+        if (frozen())
+            s->f_flags = ST_RDONLY;
+    } else if (n->disk || immutable(n->path) || equ(n->path, "/")) {
+        s->f_blocks = db / 8;
+        s->f_flags = ST_RDONLY;
+    } else {
+        s->f_blocks = ntotal;
+        s->f_bfree = s->f_bavail = nfree;
+        s->f_files = MAXNODES;
+        for (int i = 0; i < MAXNODES; i++)
+            s->f_ffree += !pool[i].live;
+    }
+    return 0;
+}
+int set_times(int fd, const char *name, const struct timespec *ts, int flags) {
+    if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH))
+        return -EINVAL;
+    if (ts && !USER_OK(ts, 2 * sizeof *ts))
+        return -EFAULT;
+    Node *n = stat_node(fd, name && !*name && (flags & AT_EMPTY_PATH) ? NULL : name);
+    if (!n)
+        return -ENOENT;
+    if (n->disk || immutable(n->path) || (rooted(n->path) && frozen()))
+        return -EROFS;
+    if (ts)
+        for (int i = 0; i < 2; i++) {
+            if (ts[i].tv_nsec != UTIME_OMIT && ts[i].tv_nsec != UTIME_NOW &&
+                (ts[i].tv_sec < 0 || ts[i].tv_nsec < 0 || ts[i].tv_nsec >= 1000000000))
+                return -EINVAL;
+        }
+    u64 now = clk(0) / NS;
+    if (!ts || ts[0].tv_nsec != UTIME_OMIT) {
+        n->access_sec = (!ts || ts[0].tv_nsec == UTIME_NOW) ? now : ts[0].tv_sec;
+        n->change_sec = now;
+    }
+    if (ts && ts[1].tv_nsec == UTIME_OMIT)
+        return 0;
+    n->mtime = (!ts || ts[1].tv_nsec == UTIME_NOW) ? now : ts[1].tv_sec;
+    fs_changed(n);
+    return 0;
+}
+/* Fixed stores only. No hot-plug capability is advertised. */
+int volumes(Volume *out, int cap) {
+    if (!cap)
+        return 2;
+    if (cap < 2)
+        return -ENOBUFS;
+    if (!USER_OK(out, sizeof(Volume) * 2))
+        return -EFAULT;
+    volume_info();
+    out[0] = (Volume){.root = "/system",
+                      .unit = PAGE,
+                      .flags = VOL_READ | VOL_PERSIST,
+                      .items = fixed_entries,
+                      .limit = fixed_entries,
+                      .capacity = (u64)db * 512,
+                      .allocated = (u64)db * 512};
+    out[1] = (Volume){.root = DOCS,
+                      .unit = PAGE,
+                      .flags = VOL_READ | VOL_PERSIST | (frozen() ? 0 : (VOL_WRITE | VOL_RENAME | VOL_MTIME)),
+                      .items = hw.fs_entries,
+                      .limit = DOC_LIMIT,
+                      .capacity = hw.fs_max,
+                      .allocated = hw.fs_alloc,
+                      .available = frozen() ? 0 : hw.fs_max - hw.fs_alloc,
+                      .max_file = hw.fs_max,
+                      .metadata = 2ULL * META * 512,
+                      .rollback = hw.fs_max};
+    return 2;
+}
+
+/* In-memory metadata walk. It never follows links, reads payloads, opens a
+ * hierarchy of descriptors or recursively calls a user stack. */
+int diskuse(int fd, Usage *out) {
+    if (!USER_OK(out, sizeof *out))
+        return -EFAULT;
+    Desc *d = fdget(fd);
+    if (!d || !d->file)
+        return -EBADF;
+    Node *at = d->file;
+    if (at->live != 1)
+        return -ENOENT;
+    if (!rooted(at->path) && !immutable(at->path))
+        return -ENOTSUP;
+    if (hw.fs_health == 2 && rooted(at->path))
+        return -EIO;
+    Usage u = {};
+    for (int i = 0; i < last; i++) {
+        Node *n = pool + i;
+        if (n->live != 1)
+            continue;
+        if (n != at && (!S_ISDIR(at->mode) || !below(n->path, at->path)))
+            continue;
+        if (S_ISDIR(n->mode)) {
+            if (n != at)
+                u.folders++;
+        } else {
+            u.files++;
+            u.logical += n->len;
+            u.allocated += UP(n->len);
+        }
+    }
+    *out = u;
+    return 0;
 }

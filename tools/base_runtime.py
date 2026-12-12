@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Stage only the hash-verified, fixed 0.8 runtime. No personal sectors read.
+Used by the incremental build route; never execute binaries from the source VDI.
+"""
+
+from pathlib import Path
+import os, sys, stat, struct, shutil
+from prism import Disk, INDEX, records, check, DOCS
+from verify import fingerprint
+
+OLD = "73696d7e3f76bb203c2327407942a72bab7e01fa6c00b425ec417dd1217fb89e"
+
+
+def stage(w, src):
+    root = w / "root"
+    root.mkdir(exist_ok=False)
+    with src.open("rb") as f:
+        d = Disk(f)
+        tag, count, base = struct.unpack_from("<8sII", d.at(INDEX))
+        check(
+            tag == b"ASTERFS2" and base == 601448 and fingerprint(d, base) == OLD,
+            "not the trusted 0.8 runtime",
+        )
+        for name, at, n, mode, t, _ in records(d.at(INDEX + 1, count)):
+            check(at + (n + 511) // 512 <= base and not name.startswith(DOCS), "not system extent")
+            a = root / name.decode()[1:]
+            if stat.S_ISDIR(mode):
+                a.mkdir()
+            else:
+                with a.open("xb") as out:
+                    for o in range(0, n, 1048576):
+                        k = min(n - o, 1048576)
+                        out.write(d.at(at + o // 512, (k + 511) // 512)[:k])
+                a.chmod(mode & 0o755)
+            os.utime(a, (t, t))
+    print("Verified and staged the 0.8 runtime")
+
+
+def update(w):
+    here = Path(__file__).resolve().parents[1]
+    a = w / "root/system"
+    shutil.copyfile(w / "aster", a / "aster")
+    (a / "aster").chmod(0o755)
+    shutil.copyfile(w / "libgstastersink.so", a / "gst/libgstastersink.so")
+    for src in (here / "apps").glob("*.html"):
+        shutil.copyfile(src, a / src.name)
+    for src in (w / "media").glob("*.png"):
+        shutil.copyfile(src, a / "media" / src.name)
+    from PIL import Image
+
+    (a / "previews").mkdir(exist_ok=True)
+    for name in ["Inlet", "Sirocco", "Cobalt", "Pearl", "Moss", "Tide"]:
+        with Image.open(a / "media" / (name + ".png")) as im:
+            im.convert("RGB").resize((240, 150), Image.Resampling.LANCZOS).save(
+                a / "previews" / (name + ".png")
+            )
+    shutil.copyfile(here / "artwork/pinyin.tsv", a / "pinyin.tsv")
+    import lzma
+
+    (a / "ThirdParty.txt").write_bytes(
+        lzma.decompress((here / "third-party/NOTICES.txt.xz").read_bytes())
+        + b"\n\nPinyin data derived from Unicode Unihan 17:\n"
+        + (here / "third-party/Unicode-LICENSE.txt").read_bytes()
+    )
+
+
+if __name__ == "__main__":
+    w = Path(sys.argv[1])
+    stage(w, Path(sys.argv[2])) if len(sys.argv) == 3 else update(w)

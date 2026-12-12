@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="48px" height="48px" viewBox="0 0 48 48">
+<defs>
+<linearGradient id="linear-pattern-0" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="37" y2="49">
+<stop offset="0" stop-color="rgb(72.156863%, 97.254902%, 90.588235%)" stop-opacity="1"/>
+<stop offset="1" stop-color="rgb(9.019608%, 68.627451%, 63.137255%)" stop-opacity="1"/>
+</linearGradient>
+</defs>
+<path fill-rule="nonzero" fill="url(#linear-pattern-0)" d="M 1 10 L 10 1 L 42 1 L 47 6 L 47 38 L 38 47 L 6 47 L 1 42 Z M 1 10 "/>
+<path fill-rule="nonzero" fill="rgb(8.627451%, 46.666667%, 45.882353%)" fill-opacity="0.2" d="M 34 8 C 36.210938 8 38 9.789062 38 12 L 38 37 C 38 39.210938 36.210938 41 34 41 L 14 41 C 11.789062 41 10 39.210938 10 37 L 10 12 C 10 9.789062 11.789062 8 14 8 Z M 34 8 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 34 7 C 36.210938 7 38 8.789062 38 11 L 38 35 C 38 37.210938 36.210938 39 34 39 L 14 39 C 11.789062 39 10 37.210938 10 35 L 10 11 C 10 8.789062 11.789062 7 14 7 Z M 34 7 "/>
+<path fill="none" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(19.215686%, 32.941176%, 46.666667%)" stroke-opacity="1" stroke-miterlimit="10" d="M 16 15 L 31 15 "/>
+<path fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(31.764706%, 72.156863%, 69.019608%)" stroke-opacity="1" stroke-miterlimit="10" d="M 16 22 L 29 22 "/>
+<path fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(31.764706%, 72.156863%, 69.019608%)" stroke-opacity="1" stroke-miterlimit="10" d="M 16 28 L 24 28 "/>
+<path fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(18.823529%, 38.039216%, 56.862745%)" stroke-opacity="1" stroke-miterlimit="10" d="M 27 34 L 39 20 "/>
+<path fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(48.627451%, 55.686275%, 98.039216%)" stroke-opacity="1" stroke-miterlimit="10" d="M 28 33 L 40 19 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 68.235294%, 34.117647%)" fill-opacity="1" d="M 23 38 L 25 32 L 29 36 Z M 23 38 "/>
+</svg>

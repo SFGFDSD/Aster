@@ -21,20 +21,29 @@ static int fctl(int fd, int op, u64 value) {
         case F_SETFL: d->flags = (d->flags & O_ACCMODE) | (value & ~O_ACCMODE); return 0;
         case F_DUPFD:
         case F_DUPFD_CLOEXEC: return assign(P, value, d, op == F_DUPFD_CLOEXEC);
-        case F_GETLK: ((struct flock *)value)->l_type = F_UNLCK; return 0;
+        case F_GETLK:
         case F_SETLK:
-        case F_SETLKW: return 0;
+        case F_SETLKW: return file_range(d, op, (struct flock *)value);
         case 1032: return 65536;
         case 1033: d->value |= value; return 0;
         case 1034: return d->value;
         default: return -EINVAL;
     }
 }
+static int user_meta(int fd, const char *name, struct stat *st, int flags) {
+    if (!USER_OK(st, sizeof *st))
+        return -EFAULT;
+    return meta(fd, name, st, flags);
+}
 static int statx_k(int fd, const char *s, int flags, struct statx *x) {
+    if (!USER_OK(x, sizeof *x))
+        return -EFAULT;
     struct stat st;
     int rc = meta(fd, s, &st, flags);
     if (rc < 0)
         return rc;
+    /* The GIO file backend in this runtime needs the complete basic set
+     * when probing MIME. No STATX_BTIME; access and change are session-only. */
     *x = (struct statx){.stx_mask = STATX_BASIC_STATS,
                         .stx_blksize = st.st_blksize,
                         .stx_nlink = st.st_nlink,
@@ -44,8 +53,10 @@ static int statx_k(int fd, const char *s, int flags, struct statx *x) {
                         .stx_ino = st.st_ino,
                         .stx_size = st.st_size,
                         .stx_blocks = st.st_blocks,
-                        .stx_dev_minor = 1};
-    x->stx_atime.tv_sec = x->stx_ctime.tv_sec = x->stx_mtime.tv_sec = st.st_mtime;
+                        .stx_dev_minor = st.st_dev};
+    x->stx_atime.tv_sec = st.st_atime;
+    x->stx_ctime.tv_sec = st.st_ctime;
+    x->stx_mtime.tv_sec = st.st_mtime;
     return 0;
 }
 static int limit(int type, struct rlimit *old) {
@@ -203,7 +214,7 @@ static i64 invoke(Frame *r) {
     u64 n = r->ax, a = r->di, b = r->si, c = r->dx, d = r->r10, e = r->r8, f = r->r9;
     Desc *o = fdget(a);
     struct stat st;
-    if (n >= AS_INFO && n <= AS_TRACE)
+    if (n >= AS_INFO && n <= AS_QUERY)
         return native(n, a, b, c, d, e, f);
     switch (n) {
         SC(exit) : SC(exit_group) : quit((a & 255) << 8, n == SYS_exit_group);
@@ -354,10 +365,12 @@ static i64 invoke(Frame *r) {
         return 0;
         SC(uname) : {
             struct utsname *x = A;
+            if (!USER_OK(x, sizeof *x))
+                return -EFAULT;
             memset(x, 0, sizeof *x);
             cpy(x->sysname, "Aster", 65);
             cpy(x->nodename, "aster", 65);
-            cpy(x->release, "0.8.0", 65);
+            cpy(x->release, "0.9.0-dev.1", 65);
             cpy(x->version, "Aster / AMD64 application ABI", 65);
             cpy(x->machine, "x86_64", 65);
             return 0;
@@ -467,7 +480,9 @@ static i64 invoke(Frame *r) {
         }
         SC(sendfile) : return copy_sys(n, b, C, a, NULL, d);
         SC(copy_file_range) : return copy_sys(n, a, B, c, D, e);
-        SC(ftruncate) : if (!o || !o->file) return -EBADF;
+        SC(ftruncate) : if (!o || !o->file || (o->flags & O_ACCMODE) == O_RDONLY) return -EBADF;
+        if (S_ISDIR(o->file->mode))
+            return -EISDIR;
         return resize(o->file, b);
         SC(fallocate) : if (!o || !o->file) return -EBADF;
         if (b)
@@ -487,26 +502,16 @@ static i64 invoke(Frame *r) {
             acquire(node);
             return install(t, b & 1 ? O_CLOEXEC : 0);
         }
-        SC(fstat) : return meta(a, NULL, B, AT_EMPTY_PATH);
+        SC(fstat) : return user_meta(a, NULL, B, AT_EMPTY_PATH);
     SC(lstat) : case SYS_stat:
-        return meta(AT_FDCWD, A, B, 0);
-        SC(newfstatat) : return meta(a, B, C, d);
-        SC(statx) : return statx_k(a, B, d, E);
+        return user_meta(AT_FDCWD, A, B, 0);
+        SC(newfstatat) : return user_meta(a, B, C, d);
+        SC(statx) : return statx_k(a, B, c, E);
         SC(access) : return meta(AT_FDCWD, A, &st, 0);
     SC(faccessat) : case SYS_faccessat2:
         return meta(a, B, &st, n == SYS_faccessat2 ? d : 0);
-    SC(statfs) : case SYS_fstatfs: {
-        struct statfs *s = B;
-        memset(s, 0, sizeof *s);
-        s->f_type = 0x41535452;
-        s->f_bsize = s->f_frsize = 4096;
-        s->f_blocks = ntotal;
-        s->f_bavail = s->f_bfree = nfree;
-        s->f_files = MAXNODES;
-        s->f_ffree = 2048;
-        s->f_namelen = 255;
-        return 0;
-    }
+        SC(statfs) : return volstat(AT_FDCWD, A, B);
+        SC(fstatfs) : return volstat(a, NULL, B);
         SC(getdents64) : return listdir(o, B, c);
         SC(readlink) : return readlinkat_k(AT_FDCWD, A, B, c);
         SC(readlinkat) : return readlinkat_k(a, B, C, d);
@@ -528,13 +533,15 @@ static i64 invoke(Frame *r) {
         SC(rename) : return pathop(n, AT_FDCWD, A, AT_FDCWD, B, 0);
     SC(renameat) : case SYS_renameat2:
         return pathop(SYS_rename, a, B, c, D, n == SYS_renameat2 ? e : 0);
-        SC(fsync) : SC(fdatasync) : SC(sync) : return sync_docs();
+        SC(fsync) : SC(fdatasync) : if (!o || !o->file) return -EBADF;
+        return sync_docs();
+        SC(sync) : return sync_docs();
         SC(umask) : return 022;
     SC(fchmod) : case SYS_fchown:
-    case SYS_chmod:
-    case SYS_flock:
+    case SYS_chmod: return 0;
+    case SYS_flock: return file_flock(o, b);
     case SYS_utimensat:
-        return 0;
+        return set_times(a, B, C, d);
     SC(inotify_init1) : case SYS_inotify_init:
         return -ENOSYS;
     SC(pipe) : case SYS_pipe2:

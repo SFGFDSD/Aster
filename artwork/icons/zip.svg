@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="48px" height="48px" viewBox="0 0 48 48">
+<defs>
+<linearGradient id="linear-pattern-0" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="37" y2="49">
+<stop offset="0" stop-color="rgb(100%, 72.54902%, 51.372549%)" stop-opacity="1"/>
+<stop offset="1" stop-color="rgb(76.078431%, 32.54902%, 15.686275%)" stop-opacity="1"/>
+</linearGradient>
+</defs>
+<path fill-rule="nonzero" fill="url(#linear-pattern-0)" d="M 1 10 L 10 1 L 42 1 L 47 6 L 47 38 L 38 47 L 6 47 L 1 42 Z M 1 10 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 19 4 L 24 4 L 24 8 L 19 8 Z M 19 4 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 25 8 L 30 8 L 30 12 L 25 12 Z M 25 8 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 19 12 L 24 12 L 24 16 L 19 16 Z M 19 12 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 25 16 L 30 16 L 30 20 L 25 20 Z M 25 16 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 19 20 L 24 20 L 24 24 L 19 24 Z M 19 20 "/>
+<path fill="none" stroke-width="1" stroke-linecap="butt" stroke-linejoin="miter" stroke="rgb(100%, 100%, 100%)" stroke-opacity="1" stroke-miterlimit="10" d="M 27 25 C 28.105469 25 29 25.894531 29 27 L 29 35 C 29 36.105469 28.105469 37 27 37 L 21 37 C 19.894531 37 19 36.105469 19 35 L 19 27 C 19 25.894531 19.894531 25 21 25 Z M 27 25 "/>
+</svg>

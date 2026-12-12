@@ -26,17 +26,49 @@
 #define BOARD_URI "file:///system/board.html"
 #define BILI "https://www.bilibili.com/zh-Hans/video/BV1xx411c79H/"
 #define BILITOP "https://www.bilibili.com/"
-#define MAXTABS 4
-#define NAV 84
-#define BAR 34
-#define INK 0x20253e
-#define DIM 0x747b91
-#define LINE 0xe4e6f0
-#define ACCENT 0x6058dc
+#define HOME_DIR DOCS
+#define DESKTOP DOCS "/Desktop"
+#define CFG DOCS "/.aster"
+#define BIN DOCS "/Trash"
+#define DL DOCS "/Downloads"
+#define INBOX DOCS "/Inbox"
+#define OUTBOX DOCS "/Outbox"
+#define APPDIR DOCS "/Applications"
+#define SINGLE 8
+#define MANAGED 16
+#define APP_POPUP 32
+#define MAXTABS 14
+#define APPCAP 24
+#define NWINDOW 20
+#define DESK NWINDOW
+#define BAR 54
+#define CAPTION 42
+#define NAV 88
+#define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
+#define STR(a, s) g_strlcpy(a, (s), sizeof(a))
+#define FMT(a, ...) snprintf(a, sizeof(a), __VA_ARGS__)
+#define EQ(a, b) (!strcmp((a), (b)))
 #define WHITE 0xffffff
-#define SOFT 0xf1f2f9
-#define COUNT(a) (int)(sizeof(a) / sizeof((a)[0]))
-#define STR(a, s) g_strlcpy((a), (s) ? (s) : "", sizeof(a))
+#define INK theme.ink
+#define DIM theme.dim
+#define LINE theme.line
+#define SOFT theme.soft
+#define BG theme.base
+#define PANEL theme.panel
+#define ACCENT theme.accent
+#define CONTRAST theme.on
+#define TINT theme.tint
+#define DANGER theme.danger
+#define ROUND cfg.round
+#define HOME_Y (cfg.top ? BAR : 0)
+#define AVH (MH() - BAR)
+#define CLIP(X, Y, W, H)                                                                                     \
+    do {                                                                                                     \
+        cairo_save(cr);                                                                                      \
+        cairo_rectangle(cr, X, Y, W, H);                                                                     \
+        cairo_clip(cr);                                                                                      \
+    } while (0)
+#define ENDCLIP cairo_restore(cr)
 enum {
     WEB,
     FILES,
@@ -44,26 +76,50 @@ enum {
     PHOTO,
     STATUS,
     BOARD,
-    NWINDOW,
-    MOVIE = 6,
-    BTV = 7,
-    EXIT = 8,
-    TEXT = 9,
-    STAR = 10,
-    WORLD = 11
+    MOVIE,
+    BTV,
+    EXIT,
+    TEXT,
+    STAR,
+    WORLD,
+    TRASH,
+    ZIP,
+    DESKICON,
+    AUDIO,
+    APPICON,
+    HELPICON,
+    ICON_N
 };
 typedef struct {
     int x, y, w, h;
 } Box;
 typedef struct {
-    int x, y, w, h;
-    int visible, full;
+    int x, y, w, h, visible, full;
     Box saved;
+    int live, kind, app, selected, private, shown;
+    char title[256];
 } Win;
 typedef struct {
-    char value[32768];
+    char value[65536];
     int cursor, select, offset;
 } Editor;
+typedef struct {
+    unsigned ink, dim, line, soft, base, panel, accent, on, tint, danger;
+} Theme;
+typedef struct {
+    int version, light, accent, round, wall, top, military, dbl, volume, show_ext, hidden, thumb, view, grid,
+        snap, peek, speed, scroll, invert, ime, days, search, restore, zoom, scale, compact, fit, engine,
+        history, density, bar, block, download, hide[3], cw[4], co[4], sort, reverse, quick, recent, openhtml,
+        clock, reduce, sticky;
+    char custom[512], home[512];
+} Config;
+typedef struct {
+    int enabled, id, place, glyph;
+    Box saved;
+    uint64_t object;
+    char name[100], uri[2050], root[482];
+    uint64_t parent;
+} Site;
 typedef struct {
     GtkWidget *window;
     WebKitWebView *view;
@@ -72,43 +128,328 @@ typedef struct {
     int w, h, ready, loading, invalid, painted, back, forward, progress, error, native_video;
     gint64 last_paint;
     char title[640], uri[4096], failure[512];
+    int owner, pinned, quiet, secure, seq, priv, home;
+    char start[4096], root[512], mount[96];
+    uint64_t nextdata;
+    unsigned state_crc;
+    int busy, seeded, wantsave, nav, started;
+    uint64_t deadline, entry_id, folder_id, grant;
+    int single, has_document, posted, mouse;
 } Tab;
-extern Tab tabs[MAXTABS], board;
-extern int tabno, tabcount, diagnostics;
-#define tab (&tabs[tabno])
+typedef struct {
+    Box b;
+    int id, a, k;
+} Region;
+typedef struct {
+    int id, action, k, n, cur;
+    char title[112], note[300], field[3][132], ok[56];
+    Editor inputs[3];
+} Dialog;
+extern Dialog dlg;
+extern Config cfg;
+extern Site sites[APPCAP];
+extern Theme theme;
+extern char *names[], *wallnames[], *wallfiles[];
 extern Win windows[NWINDOW];
-extern int order[NWINDOW], dirty, page_dirty, menu, mode, focus, mx, my, buttons, fullpage;
-extern char *names[];
+extern int order[NWINDOW], dirty, page_dirty, menu, focus, mx, my, buttons, fullpage, ctrl, shift, alt, caps,
+    diagnostics, layer, ax, ay, dragging;
+extern Region down;
 extern Info hw;
-extern Editor address;
+extern Editor *editing;
+extern char clipboard[65536];
 extern cairo_t *cr;
 extern cairo_surface_t *wallpaper;
 extern GdkModifierType modifiers;
 extern guint last_time;
+extern struct tm date;
 static inline int hit(int x, int y, int w, int h) {
     return mx >= x && my >= y && mx < x + w && my < y + h;
 }
 static inline int inside(int x, int y, int a, int b, int w, int h) {
     return x >= a && x < a + w && y >= b && y < b + h;
 }
+/* Window coordinates are logical; the video mode and AS_PRESENT stay native. */
 static inline int MW(void) {
-    return hw.width;
+    return hw.width * 10 / (10 + cfg.density);
 }
 static inline int MH(void) {
-    return hw.height;
+    return hw.height * 10 / (10 + cfg.density);
 }
-static inline int fw(void) {
-    return fullpage ? MW() : windows[WEB].w - 2;
+static inline const char *base(const char *s) {
+    const char *b = strrchr(s, '/');
+    return b ? b + 1 : s;
 }
-static inline int fh(void) {
-    return fullpage ? MH() : windows[WEB].h - NAV - 1;
+static inline int inner(int id) {
+    return id >= 0 && id < NWINDOW;
 }
-static inline int fx(void) {
-    return fullpage ? 0 : windows[WEB].x + 1;
+static inline int kind(int id) {
+    return inner(id) ? windows[id].kind : -1;
 }
-static inline int fy(void) {
-    return fullpage ? 0 : windows[WEB].y + NAV;
+static inline int webwin(int id) {
+    return kind(id) == WEB || kind(id) == BOARD;
 }
+static inline int browser(int id) {
+    return kind(id) == WEB && windows[id].app < 0;
+}
+static inline int filewin(int id) {
+    return id == DESK || kind(id) == FILES;
+}
+static inline int top(int id) {
+    return fullpage == id ? 0 : browser(id) ? NAV + cfg.bar * 29 : CAPTION;
+}
+static inline Box wb(int id) {
+    Win *w = windows + id;
+    return fullpage == id ? (Box){0, 0, MW(), MH()}
+                          : (Box){w->x + 1, w->y + top(id), w->w - 2, w->h - top(id) - 1};
+}
+static inline uint64_t stamp(void) {
+    return g_get_monotonic_time() / 1000;
+}
+/* Non-overlapping command ranges, shared by menus, pointer and keyboard. */
+enum {
+    NONE,
+    RAISE,
+    MOVE,
+    RESIZE,
+    MINI,
+    MAXI,
+    CLOSE,
+    STARTER,
+    LAUNCH,
+    TASK,
+    CALENDAR,
+    POWER,
+    POWERNOW,
+    HELP,
+    DESKSHOW,
+    LANG,
+    FAST,
+    EDIT_DLG,
+    OK,
+    CANCEL,
+    QUICK,
+    ABOUT,
+    SITE_RUN,
+    SITE_EDIT,
+    SITE_DEL,
+    SITE_OK,
+    SITE_REMOVE,
+    SITE_PIN,
+    SITE_HIDE,
+    SITE_GLYPH,
+    SITE_RELINK,
+    SITE_COPY,
+    SITE_UPDATE,
+    SITE_UPDATE_OK,
+    SITE_SWITCH,
+    DESKGRID,
+    SEARCH,
+    SHCMD,
+    SITE_FORCE,
+    SWITCHER,
+    RETURNTO,
+    F0 = 100,
+    F_BG,
+    F_ITEM,
+    F_HDR,
+    F_SEP,
+    F_SCROLL,
+    F_VSCROLL,
+    F_VIEW,
+    F_POS,
+    F_GO,
+    F_PATH,
+    F_SEARCH,
+    F_NEW,
+    F_NEWDIR,
+    F_TXT,
+    F_DIR,
+    F_RENAME,
+    F_CHANGED,
+    F_OPEN,
+    F_EDIT,
+    F_COPY,
+    F_CUT,
+    F_PASTE,
+    F_DELETE,
+    F_DESTROY,
+    F_SELECT,
+    F_REFRESH,
+    F_PROP,
+    F_ZIP,
+    F_UNZIP,
+    F_FAV,
+    F_RESTORE,
+    F_EXPORT,
+    F_EXT,
+    F_HIDE,
+    F_GLOBAL,
+    F_FOLDER,
+    F_LINK,
+    F_WALL,
+    F_BACK,
+    F_UP,
+    F_SHOW,
+    F_OPENWITH,
+    F_DROP,
+    F_EMPTY,
+    F_PURGE,
+    F_CONFIRM,
+    F_PICK,
+    F_BINARY,
+    F_PIN,
+    F_DEFLINK,
+    F_FIND,
+    F_EXPAND,
+    F_DEFAULT,
+    F_SAVEAS,
+    F_SITE,
+    F_MORE,
+    N0 = 170,
+    N_BODY,
+    N_NAME,
+    N_SAVE,
+    N_AS,
+    N_NEW,
+    N_REOPEN,
+    N_CONFIRM,
+    N_UNDO,
+    N_REDO,
+    N_ZOOM,
+    N_FIND,
+    N_REPLACE,
+    N_CANCEL,
+    N_PHOTO,
+    N_ALT,
+    N_DRAFT,
+    N_ALL,
+    N_WALL,
+    S0 = 200,
+    S_PAGE,
+    S_TOGGLE,
+    S_THEME,
+    S_COLOR,
+    S_WALL,
+    S_ROUND,
+    S_VOLUME,
+    S_SPEED,
+    S_STEP,
+    S_VIEW,
+    S_RESET,
+    S_RESETOK,
+    S_TIDY,
+    S_SITE,
+    S_CLEAN,
+    S_HIDE,
+    S_PICK,
+    S_CHANGE,
+    S_HOME,
+    S_SEARCH,
+    S_CAL,
+    S_CHOOSE,
+    S_GOBACK,
+    S_ENGINE,
+    S_FONTS,
+    S_DEFAULT,
+    S_APP,
+    S_DELAPP,
+    S_CHECK,
+    S_DENSITY,
+    S_GROUP,
+    S_GROUP_OK,
+    S_VOLUMEINFO,
+    S_BIN,
+    S_PERM,
+    S_PERM_DEL,
+    S_PERM_OK,
+    S_SNAP,
+    S_SNAP_OK,
+    S_DENY_POPUP,
+    W0 = 300,
+    W_PAGE,
+    W_TAB,
+    W_NEW,
+    W_X,
+    W_ADDRESS,
+    W_HOME,
+    W_FWD,
+    W_BACK,
+    W_LOAD,
+    W_MENU,
+    W_STAR,
+    W_PANEL,
+    W_ENTRY,
+    W_ADD,
+    W_APPLY,
+    W_DEL,
+    W_DODEL,
+    W_LINK,
+    W_ACTION,
+    W_ZOOM,
+    W_PIN,
+    W_MUTE,
+    W_RESTORE,
+    W_FIND,
+    W_NEXT,
+    W_PREV,
+    W_OPEN,
+    W_FOLDER,
+    W_MORE,
+    W_SEARCH,
+    W_CLEAR,
+    W_CLEAROK,
+    W_DOWNLOAD,
+    W_IMPORT,
+    W_EXPORT,
+    W_DOWNLOADDIR,
+    W_FINISH,
+    W_MVIDEO,
+    W_SETFOLDER,
+    W_RELOAD,
+    W_SEC,
+    W_BACKAPP,
+    W_LIBRARY,
+    W_SELECTED,
+    W_CANCEL,
+    W_APP,
+    W_OLD,
+    W_SAVED,
+    W_SEARCHBOX,
+    W_POP,
+    W_SWITCH,
+    W_ORDER,
+    W_SESS,
+    W_NEWWIN,
+    W_PRIVATE,
+    W_RETRY,
+    W_CLEARDATA,
+    W_APPDATA,
+    W_FULLSCREEN,
+    W_PANEDIT,
+    W_CLIP,
+    W_CLOSEP,
+    W_ABOUT,
+    W_PICK,
+    W_TOG,
+    W_REORDER,
+    W_ADDRESSCOPY,
+    W_BOOKOPEN,
+    W_APPMENU,
+    W_WEBCTL,
+    W_COPYURL,
+    W_DLFOLD,
+    W_HISTORY,
+    W_PINICON,
+    W_NEWLINK,
+    W_RESET,
+    W_MANAGE,
+    W_LOCAL,
+    W_ONLY,
+    W_CUSTOM,
+    W_CUSTOMOK,
+    W_STARTCFG,
+    W_UNPIN
+};
 void color(unsigned, double);
 void path(int x, int y, int w, int h, double radius);
 void rect(int x, int y, int w, int h, double r, unsigned c, double opacity);
@@ -129,38 +470,133 @@ void close_win(int);
 void max_win(int);
 void fullscreen(int);
 int front(void);
+void launch(int);
+int newwin(int kind, int app);
+void active_win(int);
+void copy_text(const char *);
 void edit_set(Editor *, const char *, int);
 int edit_key(Editor *, guint, int, int);
 void edit_draw(Editor *, int, int, int, int);
-void paint_web(Win *);
-void paint_board(Win *);
-void board_mouse(int, int, Event *);
-void board_start(void);
+void edit_field(Editor *, int, int, int, int, int, int, const char *);
+void pick_editor(Editor *);
+void add_hit(int a, int k, int x, int y, int w, int h);
+void button(int a, int k, const char *, int, int, int, int, int);
+void tool(int a, int k, int icon, int x, int y, int side, int on);
+void popup(int id, int width);
+void entry(int a, int k, const char *);
+void separator(void);
+void ask(int id, int a, int k, const char *, const char *, const char *);
+void askfield(const char *, const char *);
+void act(int id, int a, int k);
+void dismiss(void);
+void fmt_size(char *, size_t, uint64_t);
+void display_time(char *dst, int size, time_t t, int date);
+void update_theme(void);
+void set_scale(void);
+void update_wall(void);
 int store(const char *, const void *, size_t);
-void web_mouse(int, int, Event *);
+int commit(void);
+int read_checked(const char *, void *, size_t);
+int save_checked(const char *, const void *, size_t);
+int load_blob(const char *, void *, size_t);
+void init_settings(void);
+void save_settings(void);
+int settings_published(void);
+void settings_mouse(int a, int k);
+void settings_key(guint sym);
+void paint_settings(Win *);
+void settings(int page);
+void paint_calendar(int, int);
+void paint_quick(int, int);
+void reset_ime(void);
+int ime_press(guint);
+void paint_ime(void);
+int composing(void);
+void key_to_field(guint, int);
 int display_start(int, int);
-int web_present(Tab *, int, int);
-void web_key(guint, int, int);
 guint aster_symbol(int, int, int);
 guint aster_keycode(int);
-void web_init(void);
-void web_tick(void);
-void web_size(void);
-void web_go(const char *);
-void web_open(const char *, int);
-void web_close(int);
-void web_select(int);
-void web_shortcut(int);
-void web_refresh(void);
-void web_popup(void);
-int web_menu_click(void);
-void paint_files(Win *);
-void paint_notes(Win *);
-void paint_photo(Win *);
-void paint_status(Win *);
-void app_mouse(int, int, int, Event *);
-void app_key(int, guint, int);
+const char *launcher_search(void);
+int portable_component(const char *);
+void files_init(void);
 void files_refresh(void);
+void files_open(const char *, int);
+void files_new(int);
+void files_close(int);
+void paint_files(int);
+void files_pointer(int, int, int, int);
+void files_act(int, int, int);
+void files_key(int, guint);
+void clear_grid(void);
+void job_paint(void);
+void files_tick(void);
+int files_choose(int);
+int files_jobs(void);
+void file_rbutton(int, int, int);
+void open_path(const char *, int);
+void file_info(const char *);
+void file_dirty(const char *);
+int destination_dialog(int, int, int);
+void find_id(uint64_t, char *, int);
 void note_open(const char *);
 int note_save(void);
-void launch(int);
+int note_close(void);
+void paint_notes(Win *);
+void paint_photo(Win *);
+void note_act(int, int);
+void note_key(guint);
+void note_tick(void);
+void photo_open(const char *);
+cairo_surface_t *load_image(const char *, int);
+void zip_skipped(int);
+void zip_start(const char *, GPtrArray *, int);
+int zip_busy(void);
+void zip_cancel(void);
+void zip_tick(void);
+void status_job(const char *, int, int);
+void job_ui(void);
+int web_present(Tab *, int, int);
+Tab *view_for(int);
+void web_tick(void);
+void web_composite(Tab *, int, int);
+void web_size(int);
+void web_focus(int);
+int web_input_wait(void);
+void web_input_fence(Tab *);
+int web_overlay(int);
+int downloads_busy(void);
+void save_site_windows(void);
+void site_dialog(int, int);
+int site_extra(void);
+void site_copied(int);
+int project_folder(const char *);
+int local_html(const char *);
+void web_show(int);
+void web_close(int);
+void web_open(const char *, int);
+void web_local(const char *, int);
+void paint_web(int);
+void web_act(int, int, int);
+void web_key(int, guint, int, int);
+void web_mouse(int, Event *);
+void web_context(int, int, int);
+void web_scroll(int, int);
+void web_boot(void);
+void popup_settings(int action, int key);
+void popup_apply(void);
+int valid_url(const char *, int);
+void web_install(const char *, const char *);
+void web_file_result(const char *);
+int web_save(void);
+void site_action(int, int);
+void site_load(void);
+void site_save(void);
+void app_popup(int, int);
+int web_app_running(int);
+void run_site(int);
+int site_shutdown(int);
+int site_defer(int);
+void site_discard(int);
+void site_barrier(void);
+int site_count(void);
+#define ARG(n) dlg.inputs[n].value

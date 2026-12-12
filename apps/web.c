@@ -1,19 +1,259 @@
-#include "aster.h"
-/* The GTK toplevel is essential: WebKit suspends AV for GtkOffscreenWindow.
- * GTK supplies the WebView backing store only. Aster owns all windows, chrome,
- * input dispatch and scanout. Our display broker uses one AF_UNIX socket. */
+#include "web.h"
+/* GTK's real toplevel keeps the CPU-rendered WebView and media pipeline
+ * mapped. Aster is the compositor. A home tab has no WebProcess at all. */
 Tab tabs[MAXTABS], board;
-int tabno, tabcount = 1, diagnostics;
-Editor address;
-static WebKitWebContext *context;
-static int refresh_ui;
-static gint64 last_probe;
-static char bookmark[4096], first_uri[8192] = START;
-static int pending_probe;
+Chrome chrome[NWINDOW];
+static int refresh_ui, pending_probe, sequence;
+static gint64 last_probe, typing;
+/* WebKit serialises keyboard events one at a time, separately from pointer
+ * events. Do not dispatch a click past a backlog of keystrokes. After each
+ * physical transition (or IME commit), wait for a non-mutating editing query
+ * to make a round trip to the same page. This neither reads the selection nor
+ * executes Copy. GTK, transfers, timers and rendering continue asynchronously.
+ * A tardy callback from an old view cannot release a newer fence. */
+static unsigned key_serial, waiting;
+static gint64 key_start, escape_until;
+static void key_roundtrip(GObject *object, GAsyncResult *answer, gpointer key) {
+    GError *error = NULL;
+    webkit_web_view_can_execute_editing_command_finish(WEBKIT_WEB_VIEW(object), answer, &error);
+    g_clear_error(&error);
+    if (GPOINTER_TO_UINT(key) == waiting)
+        waiting = 0;
+}
+void web_input_fence(Tab *t) {
+    if (!t || !t->view || t->home || t->error)
+        return;
+    typing = g_get_monotonic_time();
+    if (typing < escape_until)
+        return;
+    if (++key_serial == 0)
+        key_serial = 1;
+    waiting = key_serial;
+    key_start = typing;
+    webkit_web_view_can_execute_editing_command(t->view, WEBKIT_EDITING_COMMAND_COPY, NULL, key_roundtrip,
+                                                GUINT_TO_POINTER(waiting));
+}
+int web_input_wait(void) {
+    if (!waiting)
+        return 0;
+    gint64 now = g_get_monotonic_time();
+    if (now - key_start < 1800000)
+        return 1;
+    waiting = 0;
+    escape_until = now + 2500000;
+    toast("网页迟迟未响应 · 请检查输入再提交");
+    return 0;
+}
+
+static WebKitWebContext *regular;
+static WebKitFileChooserRequest *upload;
+static int upload_id = -1;
+static int supported_file(const char *p) {
+    if (!p)
+        return 0;
+    char *norm = g_canonicalize_filename(p, NULL);
+    int ok = strlen(p) < 480 && EQ(norm, p) && !strchr(p, '\\') && !strchr(p, '\n') &&
+             (EQ(p, "/system/media.html") || EQ(p, "/system/start.html") || PREFIX(p, MEDIA) ||
+              (PREFIX(p, DOCS) && !PREFIX(p, CFG) && !PREFIX(p, BIN)));
+    g_free(norm);
+    return ok;
+}
+int valid_url(const char *u, int local) {
+    if (!u || !*u || strlen(u) >= 4095 || !g_utf8_validate(u, -1, NULL) || strpbrk(u, "\t\n\r\\"))
+        return 0;
+    if (local && g_str_has_prefix(u, "file:///")) {
+        char *p = g_filename_from_uri(u, NULL, NULL);
+        int ok = supported_file(p);
+        g_free(p);
+        return ok;
+    }
+    if (!HTTP(u))
+        return 0;
+    GUri *g = g_uri_parse(u, G_URI_FLAGS_NONE, NULL);
+    if (!g)
+        return 0;
+    int ok = g_uri_get_host(g) && *g_uri_get_host(g) && !g_uri_get_userinfo(g);
+    g_uri_unref(g);
+    return ok;
+}
+int same_origin(const char *a, const char *b) {
+    if (!a || !b || !HTTP(a) || !HTTP(b))
+        return 0;
+    GUri *x = g_uri_parse(a, G_URI_FLAGS_SCHEME_NORMALIZE, NULL),
+         *y = g_uri_parse(b, G_URI_FLAGS_SCHEME_NORMALIZE, NULL);
+    int ok = x && y && g_uri_get_host(x) && g_uri_get_host(y) && !g_uri_get_userinfo(y) &&
+             !g_ascii_strcasecmp(g_uri_get_scheme(x), g_uri_get_scheme(y)) &&
+             !g_ascii_strcasecmp(g_uri_get_host(x), g_uri_get_host(y)) &&
+             g_uri_get_port(x) == g_uri_get_port(y);
+    if (x)
+        g_uri_unref(x);
+    if (y)
+        g_uri_unref(y);
+    return ok;
+}
+Tab *view_for(int id) {
+    if (!webwin(id))
+        return NULL;
+    if (kind(id) == BOARD)
+        return &board;
+    int j = windows[id].selected;
+    if (j < 0 || j >= MAXTABS || !tabs[j].seq || tabs[j].owner != id)
+        return NULL;
+    return tabs + j;
+}
+static Tab *from_view(WebKitWebView *v) {
+    for (int i = 0; i < MAXTABS; i++)
+        if (tabs[i].view == v && v)
+            return tabs + i;
+    return NULL;
+}
+/* A local tab gets one read-only origin, rooted at the page's own folder.
+ * Never pass an arbitrary file:// request issued by web content to GTK. */
+static char *resolved(Tab *t, const char *s) {
+    if (!s || !t || !*t->mount || !g_str_has_prefix(s, t->mount))
+        return NULL;
+    const char *raw = s + strlen(t->mount);
+    char *rel = g_uri_unescape_segment(raw, raw + strcspn(raw, "?#"), NULL);
+    if (!rel)
+        return NULL;
+    if (!*rel || *rel == '/' || strchr(rel, '\\') || strpbrk(rel, "\n\t\r") ||
+        !g_utf8_validate(rel, -1, NULL)) {
+        g_free(rel);
+        return NULL;
+    }
+    for (char *a = rel;;) {
+        if (*a == '.') {
+            g_free(rel);
+            return NULL;
+        }
+        a = strchr(a, '/');
+        if (!a)
+            break;
+        a++;
+    }
+    char *result = g_build_filename(t->root, rel, NULL);
+    g_free(rel);
+    if (!supported_file(result) || !PREFIX(result, t->root)) {
+        g_free(result);
+        return NULL;
+    }
+    if (t->single) {
+        char *entry = g_filename_from_uri(t->start, NULL, NULL);
+        int ok = entry && EQ(entry, result);
+        g_free(entry);
+        if (!ok) {
+            g_free(result);
+            return NULL;
+        }
+    }
+    return result;
+}
+static char *display_uri(Tab *t, const char *s) {
+    char *p = resolved(t, s);
+    if (!p)
+        return g_strdup(s ? s : "");
+    char *uri = g_filename_to_uri(p, NULL, NULL);
+    g_free(p);
+    return uri ? uri : g_strdup("");
+}
+static const char *mime(const char *name) {
+    const char *e = strrchr(name, '.');
+    if (!e)
+        return "application/octet-stream";
+    static const char *pairs[][2] = {{".html", "text/html; charset=utf-8"},
+                                     {".htm", "text/html; charset=utf-8"},
+                                     {".css", "text/css; charset=utf-8"},
+                                     {".js", "text/javascript; charset=utf-8"},
+                                     {".mjs", "text/javascript; charset=utf-8"},
+                                     {".json", "application/json"},
+                                     {".txt", "text/plain; charset=utf-8"},
+                                     {".wasm", "application/wasm"},
+                                     {".png", "image/png"},
+                                     {".jpg", "image/jpeg"},
+                                     {".jpeg", "image/jpeg"},
+                                     {".gif", "image/gif"},
+                                     {".bmp", "image/bmp"},
+                                     {".webp", "image/webp"},
+                                     {".svg", "image/svg+xml"},
+                                     {".mp3", "audio/mpeg"},
+                                     {".mp4", "video/mp4"},
+                                     {".wav", "audio/wav"},
+                                     {".ogg", "audio/ogg"},
+                                     {".webm", "video/webm"},
+                                     {".woff2", "font/woff2"},
+                                     {".woff", "font/woff"},
+                                     {".xml", "text/xml"},
+                                     {".pdf", "application/pdf"}};
+    for (int i = 0; i < COUNT(pairs); i++)
+        if (!strcasecmp(e, pairs[i][0]))
+            return pairs[i][1];
+    return "application/octet-stream";
+}
+static void serve(WebKitURISchemeRequest *req, void *ignored) {
+    Tab *t = from_view(webkit_uri_scheme_request_get_web_view(req));
+    char *p = resolved(t, webkit_uri_scheme_request_get_uri(req));
+    struct stat st;
+    GFile *f = NULL;
+    GError *err = NULL;
+    GFileInputStream *in = NULL;
+    if (p) {
+        const char *uri = webkit_web_view_get_uri(t->view);
+        char *origin = g_filename_from_uri(t->start, NULL, NULL);
+        int ok = uri && g_str_has_prefix(uri, t->mount) && origin && !stat(origin, &st) &&
+                 st.st_ino == t->entry_id && !stat(t->root, &st) && st.st_ino == t->folder_id &&
+                 !stat(p, &st) && S_ISREG(st.st_mode);
+        g_free(origin);
+        if (ok) {
+            f = g_file_new_for_path(p);
+            in = g_file_read(f, NULL, &err);
+        }
+    }
+    if (in) {
+        webkit_uri_scheme_request_finish(req, G_INPUT_STREAM(in), st.st_size, mime(p));
+        g_object_unref(in);
+    } else {
+        if (!err)
+            err = g_error_new_literal(G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "未找到文件或超出本地作品目录");
+        webkit_uri_scheme_request_finish_error(req, err);
+        g_error_free(err);
+    }
+    if (f)
+        g_object_unref(f);
+    g_free(p);
+}
+static WebKitWebContext *make_context(void) {
+    WebKitWebContext *c = webkit_web_context_new_ephemeral();
+    const char *langs[] = {"zh-CN", "zh", "en", NULL};
+    webkit_web_context_set_preferred_languages(c, langs);
+    webkit_web_context_set_cache_model(c, WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER);
+    webkit_web_context_register_uri_scheme(c, SCHEME, serve, NULL, NULL);
+    WebKitSecurityManager *sec = webkit_web_context_get_security_manager(c);
+    webkit_security_manager_register_uri_scheme_as_cors_enabled(sec, SCHEME);
+    downloads_attach(c);
+    return c;
+}
+static WebKitWebContext *context_for(int id) {
+    if (browser(id) && !windows[id].private) {
+        if (!regular)
+            regular = make_context();
+        return regular;
+    }
+    if (!chrome[id].ctx)
+        chrome[id].ctx = make_context();
+    return chrome[id].ctx;
+}
+void web_boot(void) {
+    g_object_set(gtk_settings_get_default(), "gtk-xft-dpi", 98304, "gtk-enable-animations", FALSE, NULL);
+    gdk_screen_set_resolution(gdk_screen_get_default(), 96);
+    library_load();
+    fprintf(stderr, "[Aster] WebKitGTK %d.%d.%d, local scheme, GStreamer -> AC97\n",
+            webkit_get_major_version(), webkit_get_minor_version(), webkit_get_micro_version());
+}
 static void resize_tab(Tab *t) {
     if (!t->window)
         return;
-    int w = t == &board ? windows[BOARD].w - 2 : fw(), h = t == &board ? windows[BOARD].h - 47 : fh();
+    Box b = wb(t->owner);
+    int w = b.w, h = b.h;
     if (t->w == w && t->h == h)
         return;
     if (t->frame)
@@ -41,46 +281,113 @@ static void active(Tab *t) {
     gdk_event_free(ev);
     gtk_widget_queue_draw(GTK_WIDGET(t->view));
 }
-static void uri_update(WebKitWebView *v, GParamSpec *p, Tab *t) {
+static void uri_update(WebKitWebView *v, GParamSpec *spec, Tab *t) {
     const char *s = webkit_web_view_get_uri(v);
-    if (!s)
+    if (!s || t->home || t->error)
         return;
-    g_strlcpy(t->uri, s, sizeof t->uri);
-    if (t == tab) {
-        if (focus != 1)
-            edit_set(&address, !strcmp(t->uri, START) ? "" : t->uri, 0);
+    char *u = display_uri(t, s);
+    STR(t->uri, u);
+    g_free(u);
+    if (visible(t)) {
+        Chrome *c = chrome + t->owner;
+        if (editing != &c->address)
+            edit_set(&c->address, t->uri, 0);
         refresh_ui = 1;
     }
 }
-static void title_update(WebKitWebView *v, GParamSpec *p, Tab *t) {
-    const char *s = webkit_web_view_get_title(v);
-    g_strlcpy(t->title, s ? s : "", sizeof t->title);
-    refresh_ui = 1;
+static void title_update(WebKitWebView *v, GParamSpec *spec, Tab *t) {
+    const char *title = webkit_web_view_get_title(v);
+    if (!t->home && !t->error) {
+        STR(t->title, title ? title : "");
+        char *bad;
+        if (!g_utf8_validate(t->title, -1, (const char **)&bad))
+            *bad = 0;
+    }
+    if (visible(t))
+        refresh_ui = 1;
 }
-static void progress(WebKitWebView *v, GParamSpec *p, Tab *t) {
-    int percent = webkit_web_view_get_estimated_load_progress(v) * 100;
-    if (abs(percent - t->progress) > 5 || percent == 100) {
-        t->progress = percent;
+static void progress(WebKitWebView *v, GParamSpec *spec, Tab *t) {
+    int n = webkit_web_view_get_estimated_load_progress(v) * 100;
+    if (abs(t->progress - n) > 5 || n == 100) {
+        t->progress = n;
         refresh_ui = 1;
     }
 }
-static void status_change(WebKitWebView *v, WebKitLoadEvent event, Tab *t) {
-    t->loading = event != WEBKIT_LOAD_FINISHED;
+static int allowed_frame(Tab *t, const char *uri) {
+    if (!uri)
+        return 0;
+    if (t == &board)
+        return EQ(uri, BOARD_URI);
+    if (EQ(uri, "about:blank"))
+        return app_of(t) < 0;
+    if (HTTP(uri))
+        return valid_url(uri, 0) && (app_of(t) < 0 || same_origin(t->start, uri));
+    if (g_str_has_prefix(uri, LOCAL)) {
+        char *p = resolved(t, uri);
+        if (!p)
+            return 0;
+        g_free(p);
+        return 1;
+    }
+    if (EQ(t->start, FILM) || EQ(t->start, START) || g_str_has_prefix(t->start, "file://" MEDIA "/"))
+        return EQ(uri, t->start);
+    return 0;
+}
+static void status_change(WebKitWebView *v, WebKitLoadEvent ev, Tab *t) {
+    if (t->home)
+        return;
+    t->loading = ev != WEBKIT_LOAD_FINISHED;
     refresh_ui = 1;
-    if (event == WEBKIT_LOAD_STARTED) {
-        t->error = 0;
+    if (ev == WEBKIT_LOAD_STARTED) {
+        t->nav++;
         t->progress = 5;
+        t->secure = t->error = 0;
     }
     t->back = webkit_web_view_can_go_back(v);
     t->forward = webkit_web_view_can_go_forward(v);
     uri_update(v, NULL, t);
     title_update(v, NULL, t);
-    if (event == WEBKIT_LOAD_COMMITTED || event == WEBKIT_LOAD_FINISHED) {
-        const char *u = t->uri;
-        int len = strcspn(u, "?#");
-        fprintf(stderr, "[WebKit %lu ms] %s %.*s\n", hw.uptime,
-                event == WEBKIT_LOAD_COMMITTED ? "commit" : "finished", MIN(len, 220), u);
+    if (ev == WEBKIT_LOAD_COMMITTED || ev == WEBKIT_LOAD_FINISHED) {
+        if (t != &board)
+            webkit_settings_set_javascript_can_open_windows_automatically(webkit_web_view_get_settings(v),
+                                                                          popup_policy(t));
+        const char *real = webkit_web_view_get_uri(v);
+        if (app_of(t) >= 0 && !allowed_frame(t, real)) {
+            t->error = 1;
+            STR(t->failure, "来源已经改变 · 请在普通浏览器中查看");
+            webkit_web_view_stop_loading(v);
+            return;
+        }
+        GTlsCertificate *cert = NULL;
+        GTlsCertificateFlags errors = 0;
+        t->secure = !t->error && g_str_has_prefix(t->uri, "https://") &&
+                    webkit_web_view_get_tls_info(v, &cert, &errors) && cert && !errors;
+        if (!t->priv) {
+            GUri *parsed = g_uri_parse(t->uri, G_URI_FLAGS_PARSE_RELAXED, NULL);
+            const char *host = parsed ? g_uri_get_host(parsed) : NULL;
+            fprintf(stderr, "[WebKit %lu ms] %s %s win=%d app=%d\n", hw.uptime,
+                    ev == WEBKIT_LOAD_FINISHED ? "finished" : "commit", HTTP(t->uri) && host ? host : "local",
+                    t->owner, app_of(t));
+            if (parsed)
+                g_uri_unref(parsed);
+        }
     }
+    if (ev == WEBKIT_LOAD_FINISHED && !t->error) {
+        t->has_document = 1;
+        if (browser(t->owner) && !t->priv)
+            remember(t, 0);
+    }
+}
+static void fail_address(Tab *t, const char *uri) {
+    t->secure = 0;
+    char *shown = display_uri(t, uri);
+    if (valid_url(shown, 1)) {
+        STR(t->uri, shown);
+        if (browser(t->owner) && visible(t))
+            edit_set(&chrome[t->owner].address, shown, 0);
+    }
+    g_free(shown);
+    STR(t->title, "连接失败");
 }
 static gboolean failed(WebKitWebView *v, WebKitLoadEvent ev, const char *uri, GError *err, Tab *t) {
     if (g_error_matches(err, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED) ||
@@ -90,8 +397,9 @@ static gboolean failed(WebKitWebView *v, WebKitLoadEvent ev, const char *uri, GE
         return TRUE;
     t->loading = 0;
     t->error = 1;
+    fail_address(t, uri);
     g_strlcpy(t->failure, err->message, sizeof t->failure);
-    fprintf(stderr, "[WebKit] load error %d: %s\n", err->code, err->message);
+    fprintf(stderr, "[WebKit] load error %d\n", err->code);
     dirty = 1;
     return TRUE;
 }
@@ -103,12 +411,12 @@ static void crashed(WebKitWebView *v, WebKitWebProcessTerminationReason reason, 
     fprintf(stderr, "[WebKit] WebProcess terminated %d\n", reason);
 }
 static gboolean entering(WebKitWebView *v, Tab *t) {
-    if (t == tab)
+    if (t == view_for(front()))
         fullscreen(1);
     return TRUE;
 }
 static gboolean leaving(WebKitWebView *v, Tab *t) {
-    if (t == tab)
+    if (t == view_for(front()))
         fullscreen(0);
     return TRUE;
 }
@@ -142,88 +450,146 @@ static gboolean later_open(gpointer s) {
     g_free(s);
     return G_SOURCE_REMOVE;
 }
+static gboolean tls_error(WebKitWebView *v, const char *u, GTlsCertificate *cert, GTlsCertificateFlags flags,
+                          Tab *t) {
+    fail_address(t, u);
+    t->secure = t->loading = 0;
+    t->error = 1;
+    FMT(t->failure, "TLS 证书校验失败（%u）· 已停止连接，不允许绕过", flags);
+    dirty = 1;
+    return TRUE;
+}
+static gboolean permit(WebKitWebView *v, WebKitPermissionRequest *r, Tab *t) {
+    webkit_permission_request_deny(r);
+    toast("页面请求了受限权限 · 已拒绝");
+    return TRUE;
+}
+static gboolean choose_upload(WebKitWebView *v, WebKitFileChooserRequest *r, Tab *t) {
+    if (!visible(t) || upload || t == &board || dlg.action || menu || front() != t->owner) {
+        webkit_file_chooser_request_cancel(r);
+        return TRUE;
+    }
+    upload = g_object_ref(r);
+    upload_id = t->owner;
+    file_request(upload_id, 2);
+    return TRUE;
+}
+void upload_result(const char *p) {
+    if (!upload)
+        return;
+    const char *paths[] = {p, NULL};
+    if (p && supported_file(p))
+        webkit_file_chooser_request_select_files(upload, paths);
+    else
+        webkit_file_chooser_request_cancel(upload);
+    g_object_unref(upload);
+    upload = NULL;
+    upload_id = -1;
+}
+static void link_update(WebKitWebView *v, WebKitHitTestResult *target, guint mod, Tab *t) {
+    if (!visible(t))
+        return;
+    const char *link = webkit_hit_test_result_get_link_uri(target);
+    char *u = display_uri(t, link);
+    if (valid_url(u, 1))
+        STR(chrome[t->owner].link, u);
+    else
+        chrome[t->owner].link[0] = 0;
+    g_free(u);
+}
+static void external(Tab *t, const char *s) {
+    char *u = display_uri(t, s);
+    if (valid_url(u, g_str_has_prefix(s, LOCAL))) {
+        if (t->priv)
+            browser_window(1, u);
+        else
+            g_idle_add(later_open, g_strdup(u));
+    }
+    g_free(u);
+}
 static gboolean policy(WebKitWebView *v, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type,
                        Tab *t) {
-    if (t == &board && type != WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
-        WebKitNavigationAction *a = webkit_navigation_policy_decision_get_navigation_action(
-            WEBKIT_NAVIGATION_POLICY_DECISION(decision));
-        const char *s = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
-        if (!s || strcmp(s, BOARD_URI) || type != WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
-            webkit_policy_decision_ignore(decision);
-            return TRUE;
+    if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
+        WebKitResponsePolicyDecision *p = WEBKIT_RESPONSE_POLICY_DECISION(decision);
+        if (webkit_response_policy_decision_is_main_frame_main_resource(p)) {
+            const char *s = webkit_uri_response_get_uri(webkit_response_policy_decision_get_response(p));
+            if (app_of(t) >= 0 && !allowed_frame(t, s)) {
+                webkit_policy_decision_ignore(decision);
+                if (s && HTTP(s))
+                    external(t, s);
+                return TRUE;
+            }
+            if (!webkit_response_policy_decision_is_mime_type_supported(p)) {
+                if (app_of(t) >= 0 && s && g_str_has_prefix(s, LOCAL)) {
+                    webkit_policy_decision_ignore(decision);
+                    t->loading = 0;
+                    t->error = 1;
+                    STR(t->failure, "该文件不是可查看的网页入口");
+                    dirty = 1;
+                    return TRUE;
+                }
+                if (t != &board)
+                    webkit_policy_decision_download(decision);
+                else
+                    webkit_policy_decision_ignore(decision);
+                return TRUE;
+            }
         }
+        return FALSE;
     }
-    if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
-        WebKitNavigationAction *a = webkit_navigation_policy_decision_get_navigation_action(
-            WEBKIT_NAVIGATION_POLICY_DECISION(decision));
-        const char *s = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
-        if (webkit_navigation_action_is_user_gesture(a) && s)
-            g_idle_add(later_open, g_strdup(s));
+    WebKitNavigationAction *a =
+        webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
+    const char *verb = webkit_uri_request_get_http_method(webkit_navigation_action_get_request(a));
+    if (verb && g_ascii_strcasecmp(verb, "GET"))
+        t->posted = 1;
+    const char *s = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
+    int gesture = webkit_navigation_action_is_user_gesture(a);
+    if (t == &board) {
+        if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION && s && EQ(s, BOARD_URI))
+            return FALSE;
         webkit_policy_decision_ignore(decision);
         return TRUE;
     }
-    if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
-        WebKitResponsePolicyDecision *p = WEBKIT_RESPONSE_POLICY_DECISION(decision);
-        if (webkit_response_policy_decision_is_main_frame_main_resource(p) &&
-            !webkit_response_policy_decision_is_mime_type_supported(p)) {
+    if (!s) {
+        webkit_policy_decision_ignore(decision);
+        return TRUE;
+    }
+    if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION ||
+        webkit_navigation_action_get_mouse_button(a) == 2 ||
+        webkit_navigation_action_get_modifiers(a) & GDK_CONTROL_MASK) {
+        if (gesture || popup_policy(t))
+            external(t, s);
+        else
+            toast("已拦截弹出窗口");
+        webkit_policy_decision_ignore(decision);
+        return TRUE;
+    }
+    if (g_str_has_prefix(s, "blob:") || g_str_has_prefix(s, "data:")) {
+        if (gesture && app_of(t) < 0) {
+            t->secure = 0;
+            return FALSE;
+        }
+        if (gesture && app_of(t) >= 0) {
             webkit_policy_decision_download(decision);
             return TRUE;
         }
     }
+    if (!allowed_frame(t, s)) {
+        if (app_of(t) >= 0 && HTTP(s) && (gesture || webkit_navigation_action_is_redirect(a))) {
+            external(t, s);
+            toast("外部链接已交给普通浏览器");
+        } else if (gesture)
+            toast("不支持该链接或请求超出本地目录");
+        webkit_policy_decision_ignore(decision);
+        return TRUE;
+    }
     return FALSE;
 }
-static GtkWidget *popup(WebKitWebView *v, WebKitNavigationAction *a, Tab *t) {
+static GtkWidget *link_popup(WebKitWebView *v, WebKitNavigationAction *a, Tab *t) {
     const char *s = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
-    if (t != &board && s && webkit_navigation_action_is_user_gesture(a))
-        g_idle_add(later_open, g_strdup(s));
+    if (s && t != &board && (webkit_navigation_action_is_user_gesture(a) || popup_policy(t)))
+        external(t, s);
     return NULL;
-}
-static void downloaded(WebKitDownload *d, gpointer unused) {
-    if (!g_object_get_data(G_OBJECT(d), "failed") && webkit_download_get_destination(d)) {
-        sync();
-        files_refresh();
-        toast("下载已结束 · 在个人文档中查看");
-    }
-}
-static void download_error(WebKitDownload *d, GError *e, gpointer unused) {
-    g_object_set_data(G_OBJECT(d), "failed", GINT_TO_POINTER(1));
-    toast("下载失败 · 请检查文件大小和网络");
-}
-static gboolean destination(WebKitDownload *d, const char *filename, gpointer unused) {
-    gchar *base = g_path_get_basename(filename);
-    if (!base[0] || base[0] == '.' || strlen(base) > 180) {
-        g_free(base);
-        webkit_download_cancel(d);
-        return TRUE;
-    }
-    gchar *path = g_build_filename(DOCS, base, NULL);
-    for (int i = 1; access(path, F_OK) == 0 && i <= 128; i++) {
-        g_free(path);
-        path = g_strdup_printf(DOCS "/%d-%s", i, base);
-    }
-    if (!access(path, F_OK) ||
-        webkit_uri_response_get_content_length(webkit_download_get_response(d)) > hw.fs_max - hw.fs_used) {
-        toast("文档剩余空间不足");
-        webkit_download_cancel(d);
-        g_free(base);
-        g_free(path);
-        return TRUE;
-    }
-    gchar *url = g_filename_to_uri(path, NULL, NULL);
-    if (url) {
-        webkit_download_set_destination(d, url);
-        toast("正在下载到个人文档");
-    } else
-        webkit_download_cancel(d);
-    g_free(url);
-    g_free(base);
-    g_free(path);
-    return TRUE;
-}
-static void on_download(WebKitWebContext *c, WebKitDownload *d, gpointer unused) {
-    g_signal_connect(d, "decide-destination", G_CALLBACK(destination), NULL);
-    g_signal_connect(d, "finished", G_CALLBACK(downloaded), NULL);
-    g_signal_connect(d, "failed", G_CALLBACK(download_error), NULL);
 }
 static void create(Tab *t) {
     t->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
@@ -231,8 +597,8 @@ static void create(Tab *t) {
     /* Keep each tab's optional user stylesheet and the board's message
      * handler on separate managers, even within the same web context. */
     WebKitUserContentManager *manager = webkit_user_content_manager_new();
-    t->view = WEBKIT_WEB_VIEW(
-        g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", context, "user-content-manager", manager, NULL));
+    t->view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", context_for(t->owner),
+                                           "user-content-manager", manager, NULL));
     g_object_unref(manager);
     WebKitWebView *v = t->view;
     WebKitSettings *s = webkit_web_view_get_settings(v);
@@ -241,6 +607,8 @@ static void create(Tab *t) {
     webkit_settings_set_enable_media(s, TRUE);
     webkit_settings_set_enable_webgl(s, FALSE);
     webkit_settings_set_enable_webaudio(s, TRUE);
+    if (t != &board)
+        webkit_settings_set_javascript_can_open_windows_automatically(s, popup_policy(t));
     webkit_settings_set_enable_fullscreen(s, TRUE);
     webkit_settings_set_media_playback_requires_user_gesture(s, FALSE);
     webkit_settings_set_enable_smooth_scrolling(s, FALSE);
@@ -260,142 +628,16 @@ static void create(Tab *t) {
     ON("leave-fullscreen", leaving);
     ON("context-menu", no_native_menu);
     ON("decide-policy", policy);
-    ON("create", popup);
+    ON("create", link_popup);
+    ON("run-file-chooser", choose_upload);
+    ON("permission-request", permit);
+    ON("mouse-target-changed", link_update);
+    ON("load-failed-with-tls-errors", tls_error);
+    webkit_settings_set_allow_universal_access_from_file_urls(s, FALSE);
+    webkit_settings_set_allow_file_access_from_file_urls(s, FALSE);
 #undef ON
     resize_tab(t);
     active(t);
-}
-void web_init(void) {
-    g_object_set(gtk_settings_get_default(), "gtk-xft-dpi", 98304, "gtk-enable-animations", FALSE, NULL);
-    gdk_screen_set_resolution(gdk_screen_get_default(), 96);
-    context = webkit_web_context_new_ephemeral();
-    const char *languages[] = {"zh-CN", "zh", "en", NULL};
-    webkit_web_context_set_preferred_languages(context, languages);
-    webkit_web_context_set_cache_model(context, WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER);
-    g_signal_connect(context, "download-started", G_CALLBACK(on_download), NULL);
-    fprintf(stderr, "[Aster] WebKitGTK %d.%d.%d, CPU raster, GStreamer -> AC97\n", webkit_get_major_version(),
-            webkit_get_minor_version(), webkit_get_micro_version());
-    FILE *f = fopen(DOCS "/Bookmark.url", "r");
-    if (f) {
-        fgets(bookmark, sizeof bookmark, f);
-        fclose(f);
-    }
-    tabcount = 1;
-    tabno = 0;
-    create(tab);
-    web_go(first_uri);
-}
-void web_go(const char *url) {
-    if (!url || !*url)
-        return;
-    if (!context) {
-        g_strlcpy(first_uri, url, sizeof first_uri);
-        return;
-    }
-    char uri[8192];
-    g_strlcpy(uri, url, sizeof uri);
-    g_strstrip(uri);
-    if (!g_str_has_prefix(uri, "https://") && !g_str_has_prefix(uri, "http://") &&
-        !g_str_has_prefix(uri, "file://") && !g_str_has_prefix(uri, "about:")) {
-        char *temp = g_strdup(uri);
-        if ((strchr(temp, '.') || strchr(temp, ':')) && !strchr(temp, ' '))
-            snprintf(uri, sizeof uri, "https://%s", temp);
-        else {
-            char *q = g_uri_escape_string(temp, NULL, FALSE);
-            snprintf(uri, sizeof uri, "https://www.bing.com/search?q=%s", q);
-            g_free(q);
-        }
-        g_free(temp);
-    }
-    if (!*uri)
-        return;
-    focus = 0;
-    menu = 0;
-    tab->error = 0;
-    tab->progress = 3;
-    tab->loading = 1;
-    edit_set(&address, !strcmp(uri, START) ? "" : uri, 0);
-    g_strlcpy(tab->uri, uri, sizeof tab->uri);
-    webkit_web_view_load_uri(tab->view, uri);
-    dirty = 1;
-}
-void web_select(int i) {
-    if (i < 0 || i >= MAXTABS || !tabs[i].view)
-        return;
-    if (i != tabno && tab->window)
-        gtk_widget_hide(tab->window);
-    tabno = i;
-    focus = 0;
-    resize_tab(tab);
-    active(tab);
-    edit_set(&address, !strcmp(tab->uri, START) ? "" : tab->uri, 0);
-    dirty = 1;
-}
-void web_open(const char *url, int newtab) {
-    if (!url || !*url)
-        return;
-    if (!context) {
-        g_strlcpy(first_uri, url, sizeof first_uri);
-        show(WEB);
-        return;
-    }
-    if (newtab && tabcount < MAXTABS && hw.ram_free > 148) {
-        int i = 0;
-        while (i < MAXTABS && tabs[i].view)
-            i++;
-        if (i < MAXTABS) {
-            gtk_widget_hide(tab->window);
-            tabno = i;
-            tabcount++;
-            create(tab);
-        }
-    } else if (newtab) {
-        toast("标签页或可用内存已达上限");
-        return;
-    }
-    show(WEB);
-    web_go(url);
-    if (newtab && !strcmp(url, START))
-        focus = 1;
-}
-void web_size(void) {
-    if (tab->view)
-        resize_tab(tab);
-    if (board.view)
-        resize_tab(&board);
-    dirty = 1;
-}
-void web_close(int i) {
-    if (i < 0 || i >= MAXTABS || !tabs[i].view)
-        return;
-    if (tabcount == 1) {
-        if (strcmp(tab->uri, START))
-            web_go(START);
-        windows[WEB].visible = 0;
-        fullscreen(0);
-        dirty = 1;
-        return;
-    }
-    Tab *t = tabs + i;
-    g_signal_handlers_disconnect_by_data(t->view, t);
-    gtk_widget_destroy(t->window);
-    if (t->frame)
-        cairo_surface_destroy(t->frame);
-    *t = (Tab){};
-    --tabcount;
-    if (tabno == i)
-        for (int j = MAXTABS - 1; j >= 0; j--)
-            if (tabs[j].view) {
-                web_select(j);
-                break;
-            }
-    dirty = 1;
-}
-void web_refresh(void) {
-    if (tab->view) {
-        tab->error = 0;
-        webkit_web_view_reload(tab->view);
-    }
 }
 /* Read-only sampling for acceptance tests. Doesn't set any property, fetch a
  * stream URL, create a player or press play. Never log cookies or query data. */
@@ -413,7 +655,7 @@ static void sampled(GObject *o, GAsyncResult *r, gpointer data) {
     if (error)
         g_error_free(error);
 }
-static void probe(void) {
+static void probe(Tab *tab) {
     if (pending_probe)
         return;
     pending_probe = 1;
@@ -430,7 +672,7 @@ static void raster(Tab *t, int id, gint64 time) {
         return;
     if (front() != id && time - t->last_paint < 400000)
         return;
-    if (time - t->last_paint < 16000)
+    if (time - t->last_paint < (time - typing < 145000 ? 86000 : 16000))
         return;
     GdkWindow *window = gtk_widget_get_window(t->window);
     if (!window || gdk_window_get_width(window) != t->w || gdk_window_get_height(window) != t->h)
@@ -468,7 +710,7 @@ int web_present(Tab *t, int x, int y) {
     cairo_surface_unmap_image(t->frame, im);
     return ok;
 }
-static void composite(Tab *t, int x, int y) {
+void web_composite(Tab *t, int x, int y) {
     if (!t->frame)
         return;
     cairo_save(cr);
@@ -478,27 +720,11 @@ static void composite(Tab *t, int x, int y) {
     cairo_paint(cr);
     cairo_restore(cr);
 }
-void web_tick(void) {
-    if (!tab->view)
-        return;
-    gint64 time = g_get_monotonic_time();
-    if (diagnostics && time - last_probe > 3000000) {
-        last_probe = time;
-        probe();
-        fprintf(stderr, "[sample] %lu ms, %d MiB free, RX %u TX %u PCM %u page paints %d\n", hw.uptime,
-                hw.ram_free, hw.rx, hw.tx, hw.played, tab->painted);
-    }
-    if (refresh_ui) {
-        refresh_ui = 0;
-        if (windows[WEB].visible || windows[BOARD].visible)
-            dirty = 1;
-    }
-    raster(tab, WEB, time);
-    if (!fullpage)
-        raster(&board, BOARD, time);
-}
+
+static int input_id;
 static WebKitWebView *input_view(void) {
-    return front() == BOARD ? board.view : tab->view;
+    Tab *t = view_for(input_id);
+    return t ? t->view : NULL;
 }
 static void send_event(GdkEvent *event, int keys) {
     GtkWidget *v = GTK_WIDGET(input_view());
@@ -520,7 +746,10 @@ static void send_event(GdkEvent *event, int keys) {
     gdk_event_free(event);
 }
 static void mouse(int x, int y, Event *s) {
-    static int previous = 0;
+    Tab *t = view_for(input_id);
+    if (!t)
+        return;
+    int previous = t->mouse;
     int changes = previous ^ s->buttons;
     int state = modifiers | ((previous & 1) ? GDK_BUTTON1_MASK : 0) | ((previous & 2) ? GDK_BUTTON3_MASK : 0);
     GdkEvent *e;
@@ -549,10 +778,19 @@ static void mouse(int x, int y, Event *s) {
         e->motion.x = e->motion.x_root = x;
         e->motion.y = e->motion.y_root = y;
     }
-    previous = s->buttons;
+    t->mouse = s->buttons;
     send_event(e, 0);
 }
-void web_key(guint sym, int code, int down) {
+static void copied(GtkClipboard *cb, const char *text, gpointer u) {
+    if (text && strlen(text) < sizeof clipboard && g_utf8_validate(text, -1, NULL))
+        STR(clipboard, text);
+}
+static gboolean pasted(gpointer arg) {
+    gtk_clipboard_request_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), copied, NULL);
+    return G_SOURCE_REMOVE;
+}
+void web_forward_key(int id, guint sym, int code, int down) {
+    input_id = id;
     if (!input_view())
         return;
     GdkEvent *e = gdk_event_new(down ? GDK_KEY_PRESS : GDK_KEY_RELEASE);
@@ -569,251 +807,30 @@ void web_key(guint sym, int code, int down) {
         e->key.length = g_unichar_to_utf8(ch, buf);
     e->key.string = g_strdup(buf);
     send_event(e, 1);
-}
-static int tabsize(Win *w) {
-    return MIN(210, (w->w - 196) / tabcount);
-}
-void paint_web(Win *w) {
-    int x = w->x, y = w->y, W = w->w;
-    Tab *t = tab;
-    if (!fullpage) {
-        rect(x, y, W, 42, 0, 0xe7e9f3, 1);
-        int k = x + 89, tw = tabsize(w);
-        for (int i = 0; i < MAXTABS; i++)
-            if (tabs[i].view) {
-                Tab *a = tabs + i;
-                if (i == tabno) {
-                    rect(k, y + 6, tw - 2, 42, 10, WHITE, 1);
-                } else if (hit(k, y + 6, tw - 2, 34))
-                    rect(k, y + 6, tw - 2, 34, 9, WHITE, .46);
-                logo(k + 19, y + 23, 18, i == tabno ? ACCENT : DIM);
-                const char *s = a->title[0]              ? a->title
-                                : !strcmp(a->uri, START) ? "起始页"
-                                : a->loading             ? "正在载入…"
-                                                         : "网页";
-                label(s, k + 34, y + 23, tw - 65, 13, 0, i == tabno ? INK : DIM, -1);
-                if (hit(k + tw - 32, y + 11, 23, 24))
-                    dot(k + tw - 18, y + 23, 10, 0xdce0ed, 1);
-                line(k + tw - 21.5, y + 19.5, k + tw - 14.5, y + 26.5, 1.5, DIM, 1);
-                line(k + tw - 21.5, y + 26.5, k + tw - 14.5, y + 19.5, 1.5, DIM, 1);
-                k += tw;
-            }
-        glyph(3, k + 17, y + 22, DIM);
-        rect(x, y + 40, W, 44, 0, WHITE, 1);
-        for (int i = 0; i < 4; i++) {
-            int u = x + 24 + i * 34;
-            if (hit(u - 14, y + 48, 28, 28))
-                rect(u - 14, y + 48, 28, 28, 8, SOFT, 1);
-            glyph(i == 0   ? 4
-                  : i == 1 ? 5
-                  : i == 2 ? (t->loading ? 0 : 6)
-                           : 9,
-                  u, y + 62, ((!i && !t->back) || (i == 1 && !t->forward)) ? 0xc1c6d7 : 0x474d65);
-        }
-        int rx = x + 151, rw = W - 234;
-        rect(rx, y + 46, rw, 32, 11, focus == 1 ? WHITE : 0xf0f2f8, 1);
-        if (focus == 1)
-            border(rx, y + 46, rw, 32, 11, ACCENT, .94);
-        GTlsCertificate *cert = NULL;
-        GTlsCertificateFlags tls_errors = 0;
-        int secure = t->view && !t->error && !t->loading && g_str_has_prefix(t->uri, "https://") &&
-                     webkit_web_view_get_tls_info(t->view, &cert, &tls_errors) && cert && !tls_errors;
-        glyph(focus != 1 && secure ? 16 : 7, rx + 18, y + 62, DIM);
-        if (focus == 1)
-            edit_draw(&address, rx + 36, y + 62, rw - 75, 14);
-        else
-            label(address.value[0] ? address.value : "搜索或输入网址", rx + 36, y + 62, rw - 74, 14, 0,
-                  address.value[0] ? INK : DIM, -1);
-        int mark = *bookmark && !strcmp(bookmark, t->uri);
-        glyph(mark ? 11 : 10, rx + rw - 18, y + 62, mark ? 0xea913c : DIM);
-        glyph(17, x + W - 58, y + 62, DIM);
-        glyph(8, x + W - 23, y + 62, t->native_video ? ACCENT : DIM);
-        rect(x, y + 83, W, 1, 0, LINE, 1);
-        if (t->loading)
-            rect(x, y + 82, MAX(10, W * t->progress / 100), 2, 1, ACCENT, 1);
-    }
-    int a = fx(), b = fy(), cw = fw(), ch = fh();
-    if (t->error || !t->ready) {
-        rect(a, b, cw, ch, 0, 0xf9fafe, 1);
-        logo(a + cw / 2, b + ch / 2 - 54, 52, ACCENT);
-        label(t->error ? "暂时无法打开网页" : "正在打开网页…", a + 20, b + ch / 2 + 1, cw - 40, 18, 1, INK,
-              0);
-        if (t->error) {
-            label(t->failure, a + 44, b + ch / 2 + 39, cw - 88, 13, 0, DIM, 0);
-            btn("重新载入", a + cw / 2 - 53, b + ch / 2 + 73, 106, 34, 1);
-        }
-    } else
-        composite(t, a, b);
-}
-void web_shortcut(int which) {
-    if (!tab->view) {
-        if (which == 9)
-            focus = 1;
-        return;
-    }
-    switch (which) {
-        case 0: webkit_web_view_go_back(tab->view); break;
-        case 1: webkit_web_view_go_forward(tab->view); break;
-        case 2:
-            if (tab->loading)
-                webkit_web_view_stop_loading(tab->view);
-            else
-                web_refresh();
-            break;
-        case 3: web_go(START); break;
-        case 4: {
-            if (!strcmp(bookmark, tab->uri)) {
-                bookmark[0] = 0;
-                unlink(DOCS "/Bookmark.url");
-                sync();
-                toast("书签已移除");
-            } else if (g_str_has_prefix(tab->uri, "https://") || g_str_has_prefix(tab->uri, "http://")) {
-                if (store(DOCS "/Bookmark.url", tab->uri, strlen(tab->uri))) {
-                    g_strlcpy(bookmark, tab->uri, sizeof bookmark);
-                    toast("已保存到快速书签");
-                } else
-                    toast("无法写入书签");
-            } else
-                toast("请先打开一个网站");
-            break;
-        }
-        case 5:
-            if (*bookmark)
-                web_go(bookmark);
-            else
-                toast("点击地址栏中的星标保存书签");
-            break;
-        case 6:
-        case 7:
-        case 8: {
-            double z = webkit_web_view_get_zoom_level(tab->view);
-            z = which == 8 ? 1 : CLAMP(z + (which == 6 ? -.1 : .1), .5, 2.);
-            webkit_web_view_set_zoom_level(tab->view, z);
-            break;
-        }
-        case 10: {
-            /* Opt-in, per tab. Let WebKit keep the video at its intrinsic
-             * size where possible, but don't crop large videos. The player,
-             * its controls, media source, timers and audio are untouched. */
-            WebKitUserContentManager *manager = webkit_web_view_get_user_content_manager(tab->view);
-            tab->native_video = !tab->native_video;
-            if (tab->native_video) {
-                const char *css =
-                    "video { object-fit: scale-down !important; image-rendering: pixelated !important;"
-                    " box-shadow: none !important; border-radius: 0 !important; }";
-                WebKitUserStyleSheet *sheet = webkit_user_style_sheet_new(
-                    css, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_STYLE_LEVEL_USER, NULL, NULL);
-                webkit_user_content_manager_add_style_sheet(manager, sheet);
-                webkit_user_style_sheet_unref(sheet);
-            } else {
-                webkit_user_content_manager_remove_all_style_sheets(manager);
-            }
-            toast(tab->native_video ? "视频不放大 · Ctrl M 恢复" : "已恢复网页的视频尺寸");
-            break;
-        }
-        case 9:
-            focus = 1;
-            address.select = 1;
-            address.cursor = strlen(address.value);
-            break;
-    }
-    dirty = 1;
-}
-void web_mouse(int x, int y, Event *e) {
-    if (!tab->view)
-        return;
-    Win *w = windows + WEB;
-    if (fullpage || inside(x, y, 1, NAV, fw(), fh())) {
-        if ((buttons & 1) && focus == 1) {
-            focus = 0;
-            dirty = 1;
-        }
-        if (tab->error) {
-            if ((buttons & 1) && hit(fx() + fw() / 2 - 53, fy() + fh() / 2 + 73, 106, 34))
-                web_refresh();
-            return;
-        }
-        mouse(mx - fx(), my - fy(), e);
-        return;
-    }
-    if (!(e->type == 3 && (buttons & 1)))
-        return;
-    if (y < 40) {
-        int k = 89, tw = tabsize(w);
-        for (int i = 0; i < MAXTABS; i++)
-            if (tabs[i].view) {
-                if (x >= k && x < k + tw) {
-                    if (x >= k + tw - 32)
-                        web_close(i);
-                    else
-                        web_select(i);
-                    return;
-                }
-                k += tw;
-            }
-        if (x >= k && x < k + 35)
-            web_open(START, 1);
-        return;
-    }
-    if (y < NAV) {
-        if (x >= 7 && x < 143)
-            web_shortcut((x - 7) / 34);
-        else if (x >= 151 && x < w->w - 119)
-            web_shortcut(9);
-        else if (x >= w->w - 119 && x < w->w - 83)
-            web_shortcut(4);
-        else if (x >= w->w - 80 && x < w->w - 40)
-            fullscreen(1);
-        else if (x >= w->w - 40)
-            menu = 2, dirty = 1;
-    }
-}
-static const char *actions[] = {"新建标签页      Ctrl T",
-                                "打开快速书签",
-                                "查看下载文件",
-                                "缩小网页         Ctrl −",
-                                "放大网页         Ctrl +",
-                                "实际大小         Ctrl 0",
-                                "全屏浏览            F11",
-                                "视频不放大      Ctrl M"};
-static int px(void) {
-    return windows[WEB].x + windows[WEB].w - 223;
-}
-void web_popup(void) {
-    int x = px(), y = windows[WEB].y + 80;
-    int height = 17 + COUNT(actions) * 33;
-    rect(x - 3, y, 212, height + 5, 15, INK, .12);
-    rect(x, y, 206, height, 13, WHITE, 1);
-    border(x, y, 206, height, 13, LINE, 1);
-    for (int i = 0; i < COUNT(actions); i++) {
-        int h = y + 8 + i * 33;
-        if (hit(x + 6, h, 194, 33))
-            rect(x + 6, h, 194, 33, 7, SOFT, 1);
-        int native = i == 7 && tab->native_video;
-        label(native ? "恢复视频尺寸  Ctrl M" : actions[i], x + 17, h + 16, 180, 14, 0, native ? ACCENT : INK,
-              -1);
-    }
-}
-int web_menu_click(void) {
-    int x = px(), y = windows[WEB].y + 88;
-    if (!hit(x, y, 206, 33 * COUNT(actions)))
-        return 0;
-    int i = (my - y) / 33;
-    if (!i)
-        web_open(START, 1);
-    else if (i == 1)
-        web_shortcut(5);
-    else if (i == 2)
-        show(FILES);
-    else if (i < 6)
-        web_shortcut(i + 3);
-    else if (i == 6)
-        fullscreen(1);
-    else
-        web_shortcut(10);
-    return 1;
+    web_input_fence(view_for(id));
+    if (down && ctrl && (sym == 'x' || sym == 'X' || sym == 'c' || sym == 'C'))
+        g_timeout_add(220, pasted, NULL);
 }
 
+void web_video(Tab *tab) {
+    if (!tab || !tab->view)
+        return; /* Opt-in, per tab. Let WebKit keep the video at its intrinsic
+             * size where possible, but don't crop large videos. The player,
+             * its controls, media source, timers and audio are untouched. */
+    WebKitUserContentManager *manager = webkit_web_view_get_user_content_manager(tab->view);
+    tab->native_video = !tab->native_video;
+    if (tab->native_video) {
+        const char *css = "video { object-fit: scale-down !important; image-rendering: pixelated !important;"
+                          " box-shadow: none !important; border-radius: 0 !important; }";
+        WebKitUserStyleSheet *sheet = webkit_user_style_sheet_new(css, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
+                                                                  WEBKIT_USER_STYLE_LEVEL_USER, NULL, NULL);
+        webkit_user_content_manager_add_style_sheet(manager, sheet);
+        webkit_user_style_sheet_unref(sheet);
+    } else {
+        webkit_user_content_manager_remove_all_style_sheets(manager);
+    }
+    toast(tab->native_video ? "视频不放大 · Ctrl M 恢复" : "已恢复网页的视频尺寸");
+}
 /* Private bridge for the packaged Web app. There is no bridge on browser
  * tabs, even when navigating to the same file. The payload is DATA only;
  * it cannot specify a destination, a syscall, or another host operation. */
@@ -852,34 +869,454 @@ static void board_load(void) {
     board.loading = 1;
     webkit_web_view_load_uri(board.view, BOARD_URI);
 }
-void board_start(void) {
-    if (!context)
+void web_tab_release(Tab *t) {
+    if (!t)
         return;
+    int id = t->owner;
+    if (upload_id == id)
+        upload_result(NULL);
+    if (t->view) {
+        g_signal_handlers_disconnect_by_data(t->view, t);
+        gtk_widget_destroy(t->window);
+    }
+    if (t->frame)
+        cairo_surface_destroy(t->frame);
+    *t = (Tab){};
+}
+void web_focus(int id) {
+    Tab *t = view_for(id);
+    if (t && t->view && !t->home)
+        active(t);
+}
+void web_size(int id) {
+    Tab *t = view_for(id);
+    if (t && t->view)
+        resize_tab(t);
+    dirty = 1;
+}
+int web_overlay(int id) {
+    return inner(id) && (chrome[id].panel || chrome[id].find);
+}
+void web_select(int id, int ix) {
+    if (ix < 0 || ix >= MAXTABS || !tabs[ix].seq || tabs[ix].owner != id)
+        return;
+    Tab *prev = view_for(id);
+    if (prev && prev->window && prev != tabs + ix)
+        gtk_widget_hide(prev->window);
+    windows[id].selected = ix;
+    Chrome *c = chrome + id;
+    Tab *t = tabs + ix;
+    c->panel = c->find = 0;
+    c->link[0] = 0;
+    edit_set(&c->address, t->home ? "" : t->uri, 0);
+    pick_editor(t->home ? &c->address : NULL);
+    if (t->window) {
+        resize_tab(t);
+        active(t);
+    }
+    dirty = 1;
+}
+static void no_memory(void) {
+    toast("网页资源不足 · 关闭不需要的标签后重试");
+}
+static int resources(void) {
+    return hw.ram_free >= 152 && hw.tasks <= 228 && hw.processes < 23;
+}
+static struct {
+    char url[4096];
+    int id, seq;
+    uint64_t folder, entry;
+} consent;
+static int once;
+void project_choice(int allow) {
+    dismiss();
+    Tab *t = view_for(consent.id);
+    if (!t || t->seq != consent.seq)
+        return;
+    char *p = g_filename_from_uri(consent.url, NULL, NULL);
+    if (!p)
+        return;
+    char *dir = g_path_get_dirname(p);
+    struct stat st;
+    int ok = !stat(p, &st) && st.st_ino == consent.entry && !stat(dir, &st) && st.st_ino == consent.folder;
+    g_free(p);
+    g_free(dir);
+    if (!ok) {
+        toast("文件位置发生变化，请重新选择");
+        return;
+    }
+    t->grant = allow ? consent.folder : 0;
+    once = !allow;
+    web_go(t, consent.url);
+    once = 0;
+}
+static int authorize(Tab *t, const char *url) {
+    if (!g_str_has_prefix(url, "file://" DOCS "/"))
+        return 1;
+    char *p = g_filename_from_uri(url, NULL, NULL);
+    if (!p)
+        return 0;
+    char *dir = g_path_get_dirname(p);
+    struct stat st;
+    int ok = 1;
+    if (!stat(p, &st) && S_ISREG(st.st_mode)) {
+        t->entry_id = st.st_ino;
+        if (stat(dir, &st)) {
+            ok = 0;
+        } else {
+            t->folder_id = st.st_ino;
+            int k = app_of(t);
+            t->single =
+                !project_folder(dir) || !local_html(p) || once || (k >= 0 && (sites[k].place & SINGLE));
+            if (k >= 0 && (sites[k].object != t->entry_id ||
+                           (!t->single && sites[k].parent && sites[k].parent != st.st_ino))) {
+                toast("原项目身份已变 · 请关闭应用并重新定位");
+                ok = 0;
+            }
+            if (k < 0 && !t->single && t->grant != st.st_ino) {
+                ok = 0;
+                if (!dlg.action) {
+                    if (!t->view) {
+                        t->home = 1;
+                        STR(t->title, "新标签页");
+                    }
+                    consent.id = t->owner;
+                    consent.seq = t->seq;
+                    consent.folder = st.st_ino;
+                    consent.entry = t->entry_id;
+                    STR(consent.url, url);
+                    ask(t->owner, W_LOCAL, 0, "允许页面读取作品目录？",
+                        "允许读取目录内的非隐藏文件。不要把无关文档放在同一目录。", "读取作品目录");
+                    askfield("授权目录（只读）", dir);
+                    pick_editor(NULL);
+                } else
+                    toast("请先关闭当前对话框");
+            }
+        }
+    }
+    g_free(p);
+    g_free(dir);
+    return ok;
+}
+void web_go(Tab *t, const char *text) {
+    if (!t)
+        return;
+    char buf[4096];
+    STR(buf, text ? text : "");
+    g_strstrip(buf);
+    int id = t->owner;
+    Chrome *c = chrome + id;
+    if (text && strlen(text) >= sizeof buf) {
+        toast("输入过长，未发送");
+        return;
+    }
+    if (!*buf || EQ(buf, "about:newtab")) {
+        if (t->view) {
+            int pin = t->pinned;
+            web_tab_release(t);
+            t->pinned = pin;
+            t->owner = id;
+            t->priv = windows[id].private;
+            t->seq = ++sequence;
+        }
+        c->panel = c->find = 0;
+        t->home = 1;
+        STR(t->title, "新标签页");
+        edit_set(&c->address, "", 0);
+        pick_editor(&c->address);
+        dirty = 1;
+        return;
+    }
+    char *url = NULL;
+    if (*buf == '/')
+        url = g_filename_to_uri(buf, NULL, NULL);
+    else if (HTTP(buf) || g_str_has_prefix(buf, "file:///"))
+        url = g_strdup(buf);
+    else if (!g_ascii_strncasecmp(buf, "https://", 8) || !g_ascii_strncasecmp(buf, "http://", 7)) {
+        url = g_strdup(buf);
+        for (char *p = url; *p && *p != ':'; p++)
+            *p = g_ascii_tolower(*p);
+    } else if (strstr(buf, "://") || strchr(buf, '\\') || g_str_has_prefix(buf, "./") ||
+               g_str_has_prefix(buf, "../") || g_str_has_prefix(buf, "Documents/") ||
+               g_str_has_prefix(buf, "file:") || g_str_has_prefix(buf, "Desktop/") ||
+               g_str_has_prefix(buf, "Inbox/") || g_str_has_prefix(buf, "Outbox/") ||
+               g_str_has_prefix(buf, "Downloads/") || g_str_has_prefix(buf, "about:") ||
+               g_str_has_prefix(buf, "javascript:") || *buf == '~') {
+        toast("不支持此协议或不完整的本地路径");
+        return;
+    } else if ((!strchr(buf, '/') || !memchr(buf, '.', strchr(buf, '/') - buf)) &&
+               (local_html(buf) || g_str_has_suffix(buf, ".txt") || g_str_has_suffix(buf, ".zip") ||
+                g_str_has_suffix(buf, ".jpg") || g_str_has_suffix(buf, ".png"))) {
+        toast("本地文件请按 Ctrl + O 选择，或输入完整路径");
+        return;
+    } else if ((strchr(buf, '.') || strchr(buf, ':')) && !strchr(buf, ' '))
+        url = g_strconcat("https://", buf, NULL);
+    else if (strchr(buf, '/') || strchr(buf, ':')) {
+        toast("像是路径或特殊地址 · 未提交给搜索引擎");
+        return;
+    } else {
+        char *q = g_uri_escape_string(buf, NULL, FALSE);
+        url = g_strconcat(cfg.engine == 2   ? "https://www.baidu.com/s?wd="
+                          : cfg.engine == 1 ? "https://duckduckgo.com/?q="
+                                            : "https://www.bing.com/search?q=",
+                          q, NULL);
+        g_free(q);
+    }
+    if (!valid_url(url, 1)) {
+        toast("无效地址 · 本地文件请使用个人文档中的完整路径");
+        g_free(url);
+        return;
+    }
+    if (!t->view && !resources()) {
+        no_memory();
+        g_free(url);
+        return;
+    }
+    if (app_of(t) >= 0 && !EQ(url, sites[app_of(t)].uri)) {
+        web_open(url, 1);
+        g_free(url);
+        return;
+    }
+    uint64_t prev_entry = t->entry_id, prev_dir = t->folder_id;
+    int prev_only = t->single;
+    if (!authorize(t, url)) {
+        t->entry_id = prev_entry;
+        t->folder_id = prev_dir;
+        t->single = prev_only;
+        g_free(url);
+        return;
+    }
+    if (!g_str_has_prefix(url, "file://" DOCS "/"))
+        t->grant = 0;
+    t->posted = 0;
+    STR(t->start, url);
+    STR(t->uri, url);
+    t->title[0] = 0;
+    t->error = t->secure = t->home = 0;
+    t->loading = 1;
+    t->progress = 2;
+    t->nextdata = hw.uptime + 1200;
+    c->panel = c->find = 0;
+    c->link[0] = 0;
+    edit_set(&c->address, url, 0);
+    pick_editor(NULL);
+    dirty = 1;
+    t->mount[0] = t->root[0] = 0;
+    if (g_str_has_prefix(url, "file://" DOCS "/")) {
+        char *p = g_filename_from_uri(url, NULL, NULL);
+        struct stat st;
+        if (!p || stat(p, &st) || !S_ISREG(st.st_mode)) {
+            t->error = 1;
+            STR(t->failure, "本地文件已移动或不可用");
+            t->loading = 0;
+            g_free(p);
+            g_free(url);
+            return;
+        }
+        char *parent = g_path_get_dirname(p);
+        STR(t->root, parent);
+        g_free(parent);
+        int k = app_of(t);
+        if (k >= 0)
+            FMT(t->mount, LOCAL "app%d/", sites[k].id);
+        else
+            FMT(t->mount, LOCAL "doc%lu/", (unsigned long)st.st_ino);
+        char *part = g_uri_escape_string(base(p), NULL, FALSE);
+        g_free(url);
+        url = g_strconcat(t->mount, part, NULL);
+        g_free(part);
+        g_free(p);
+    }
+    if (!t->view)
+        create(t);
+    if (app_of(t) >= 0)
+        site_data(t, 1);
+    webkit_web_view_load_uri(t->view, url);
+    g_free(url);
+}
+int new_tab(int id, const char *text) {
+    Chrome *c = chrome + id;
+    int i;
+    for (i = 0; i < MAXTABS && tabs[i].seq; i++)
+        ;
+    if (i == MAXTABS) {
+        toast("已达到 14 个页面窗口上限");
+        return -1;
+    }
+    if (text && *text && !resources()) {
+        no_memory();
+        return -1;
+    }
+    tabs[i] = (Tab){.home = 1, .owner = id, .seq = ++sequence, .priv = windows[id].private};
+    c->order[c->count++] = i;
+    web_select(id, i);
+    web_go(tabs + i, text);
+    return i;
+}
+void delete_tab(int ix) {
+    if (ix < 0 || ix >= MAXTABS || !tabs[ix].seq)
+        return;
+    Tab *t = tabs + ix;
+    int id = t->owner;
+    Chrome *c = chrome + id;
+    int was = windows[id].selected == ix;
+    if (t->pinned) {
+        toast("固定标签请先右键取消固定");
+        return;
+    }
+    if (c->count <= 1 && !cfg.sticky) {
+        close_win(id);
+        return;
+    }
+    if (!t->priv)
+        remember(t, 1);
+    int j = 0;
+    for (; j < c->count && c->order[j] != ix; j++)
+        ;
+    if (j >= c->count)
+        return;
+    memmove(c->order + j, c->order + j + 1, (c->count - j - 1) * sizeof(int));
+    c->count--;
+    web_tab_release(t);
+    if (c->count == 0)
+        new_tab(id, NULL);
+    else if (was)
+        web_select(id, c->order[MIN(j, c->count - 1)]);
+    dirty = 1;
+}
+int browser_window(int priv, const char *url) {
+    int id = newwin(WEB, -1);
+    if (id < 0)
+        return -1;
+    windows[id].private = priv;
+    if (new_tab(id, url) < 0) {
+        close_win(id);
+        return -1;
+    }
+    if (!url)
+        last_session(id);
+    else if (!priv)
+        library_visit();
+    if (priv)
+        toast("隐私窗口 · 不写普通历史，下载和主动保存的文件保留");
+    return id;
+}
+void new_site_window(int i) {
+    int id = newwin(WEB, i);
+    if (id < 0)
+        return;
+    if (new_tab(id, sites[i].uri) < 0)
+        close_win(id);
+}
+void web_open(const char *url, int fresh) {
+    int id = front();
+    if (!browser(id) || windows[id].private) {
+        id = -1;
+        for (int i = NWINDOW - 1; i >= 0; i--) {
+            int j = order[i];
+            if (browser(j) && !windows[j].private) {
+                id = j;
+                break;
+            }
+        }
+    }
+    if (id < 0) {
+        browser_window(0, url);
+        return;
+    }
+    if (front() != id)
+        active_win(id);
+    if (fresh)
+        new_tab(id, url);
+    else if (url)
+        web_go(view_for(id), url);
+    else {
+        Tab *t = view_for(id);
+        if (t && t->home)
+            pick_editor(&chrome[id].address);
+    }
+}
+void web_local(const char *path, int ignored) {
+    char *s = g_filename_to_uri(path, NULL, NULL);
+    if (!s || !valid_url(s, 1))
+        toast("无法打开这个本地文件");
+    else
+        web_open(s, 1);
+    g_free(s);
+}
+void web_show(int id) {
+    if (id != BOARD)
+        return;
+    if (!board.view && !resources()) {
+        no_memory();
+        return;
+    }
+    show(BOARD);
     if (!board.view) {
+        board = (Tab){.seq = ++sequence, .owner = BOARD};
         create(&board);
         WebKitUserContentManager *m = webkit_web_view_get_user_content_manager(board.view);
         g_signal_connect(m, "script-message-received::board", G_CALLBACK(board_commit), NULL);
         webkit_user_content_manager_register_script_message_handler(m, "board");
         board_load();
-    } else {
+    } else
         active(&board);
-        resize_tab(&board);
-        if (board.error)
-            board_load();
+}
+void web_close(int id) {
+    Chrome *c = chrome + id;
+    if (id == BOARD)
+        web_tab_release(&board);
+    for (int i = 0; i < MAXTABS; i++)
+        if (tabs[i].seq && tabs[i].owner == id) {
+            if (browser(id) && !windows[id].private)
+                remember(tabs + i, 1);
+            web_tab_release(tabs + i);
+        }
+    if (c->ctx)
+        g_object_unref(c->ctx);
+    memset(c, 0, sizeof *c);
+    dirty = 1;
+}
+void web_tick(void) {
+    gint64 now = g_get_monotonic_time();
+    Tab *t = view_for(front());
+    if (diagnostics && now - last_probe > 3000000) {
+        last_probe = now;
+        if (t && t->view && !t->priv)
+            probe(t);
+        fprintf(
+            stderr,
+            "[sample] %lu ms, %d MiB free, RX %u TX %u PCM %u page paints %d processes %d tasks %d fds %d\n",
+            hw.uptime, hw.ram_free, hw.rx, hw.tx, hw.played, t ? t->painted : 0, hw.processes, hw.tasks,
+            hw.descriptors);
     }
+    if (refresh_ui) {
+        refresh_ui = 0;
+        dirty = 1;
+    }
+    for (int id = 0; id < NWINDOW; id++)
+        if (webwin(id)) {
+            Tab *s = view_for(id);
+            if (!s || !s->view)
+                continue;
+            if (app_of(s) >= 0) {
+                site_tick(s);
+                if (!s->view)
+                    continue;
+            }
+            if (fullpage < 0 || id == fullpage)
+                raster(s, id, now);
+        }
+    library_save(0);
 }
-void paint_board(Win *w) {
-    int x = w->x, y = w->y, W = w->w, H = w->h;
-    rect(x, y, W, 46, 0, WHITE, 1);
-    icon(BOARD, x + 97, y + 12, 22);
-    label("星板", x + 128, y + 23, 100, 15, 1, INK, -1);
-    label("Web 应用  ·  离线可用", x + W - 232, y + 23, 206, 12, 0, DIM, 1);
-    if (board.ready && !board.error)
-        composite(&board, x + 1, y + 46);
-    else
-        label(board.error ? "星板暂不可用，按 F5 重试" : "正在打开星板…", x, y + H / 2, W, 16, 0, DIM, 0);
+void web_mouse(int id, Event *e) {
+    Tab *t = view_for(id);
+    if (!t || !t->view || t->home || t->error)
+        return;
+    Box b = wb(id);
+    input_id = id;
+    mouse(mx - b.x, my - b.y, e);
 }
-void board_mouse(int x, int y, Event *e) {
-    if (board.view && board.ready && !board.error && y >= 46)
-        mouse(x - 1, y - 46, e);
+int web_save(void) {
+    return library_save(1);
 }

@@ -71,13 +71,13 @@ typedef uint8_t u8;
 #define USER_OK(addr, n) ((u64)(addr) >= PAGE && (u64)(addr) < UEND && (u64)(n) <= UEND - (u64)(addr))
 #define CODE 35
 #define DATA 27
-#define MAXPROC 20
-#define MAXTASK 224
+#define MAXPROC 26
+#define MAXTASK 264
 #define STACK 65536
 #define MAXFD 1024
 #define MAXDESC 4096
 #define MAXPATH 512
-#define MAXNODES 6144
+#define MAXNODES 8192
 #define MAXVMA 16384
 #define MAXMEM (2900UL << 20)
 #define PAGECOUNT (MAXMEM / PAGE)
@@ -158,15 +158,19 @@ struct VM {
 };
 struct Node {
     int live, refs, mode, kind;
-    u32 disk, hash;
+    u32 disk, hash, map_start, map_count, object_id;
+    int touched;
     u64 len, mtime;
+    /* Volatile times. Zero means unknown on a restored record. */
+    u64 access_sec, change_sec;
     u32 *indirect;
+    struct Part **retired;
     char path[MAXPATH];
 };
 enum { N_REG, N_NULL, N_ZERO, N_RANDOM, N_LOG, N_INPUT, N_PROC, N_AUDIO };
 enum { D_FILE = 1, D_EVENT, D_TIMER, D_UNIX, D_TCP, D_UDP, D_POLL, D_PID, D_NOTIFY };
 struct Desc {
-    int refs, type, flags, kind;
+    int refs, type, flags, kind, flock;
     Node *file;
     i64 pos;
     u64 value, next, period;
@@ -240,6 +244,16 @@ void devices_init(void);
 void dev_tick(void);
 i64 native(int, u64, u64, u64, u64, u64, u64);
 void disk_io(u32, u32, void *, int);
+int block_io(u32, u32, void *, int);
+int flush_ide(void);
+void volume_info(void);
+int diskuse(int, Usage *);
+int volumes(Volume *, int);
+int file_flock(Desc *, int);
+void release_locks(Node *, int);
+int file_range(Desc *, int, struct flock *);
+int volstat(int fd, const char *name, struct statfs *st);
+int set_times(int fd, const char *name, const struct timespec *times, int flags);
 void fs_init(void);
 int sync_docs(void);
 void fs_changed(Node *);

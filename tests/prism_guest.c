@@ -1,113 +1,145 @@
-/* Freestanding ring-3 regression, only ever installed in a throwaway image.
- * Deliberately exercise the ABI without glibc or the desktop. */
+/* Independent user-mode tests: normal system disk never passed to this program. */
+#define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/syscall.h>
+#include <sys/statfs.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <sys/utsname.h>
 #include "../api.h"
-
-#define ROOT "/home/aster/Documents/"
-#define MARK ROOT "state"
-#define BODY ROOT "data"
-#define TMP "/tmp/incoming"
-#define PAGE 4096L
-#define LIMIT (((32768L - 97L) / 8L) * PAGE)
-static long call(long n, long a, long b, long c) {
+#define D "/home/aster/Documents/"
+#define OLD D "作品"
+#define NEW D "改名"
+#define NOTE "/test.txt"
+#define MB 1048576L
+#ifdef FAULT_GUEST
+#define LAPS 1
+#else
+#define LAPS 1024
+#endif
+static long call(long n, long a, long b, long c, long d) {
+    register long param __asm__("r10") = d;
     long value;
-    __asm__ volatile("syscall" : "=a"(value) : "a"(n), "D"(a), "S"(b), "d"(c) : "rcx", "r11", "memory");
+    __asm__ volatile("syscall"
+                     : "=a"(value)
+                     : "a"(n), "D"(a), "S"(b), "d"(c), "r"(param)
+                     : "rcx", "r11", "memory");
     return value;
 }
-#define sys(n, a, b, c) call(SYS_##n, (long)(a), (long)(b), (long)(c))
+#define sys(n, a, b, c) call(SYS_##n, (long)(a), (long)(b), (long)(c), 0)
 #define say(s) sys(write, 2, s "\n", sizeof(s))
-#define test(e)                                                                                              \
-    do {                                                                                                     \
-        if (!(e)) {                                                                                          \
-            say("[prism-test] FAIL: " #e);                                                                   \
-            stop();                                                                                          \
-        }                                                                                                    \
-    } while (0)
 static void stop(void) {
-    call(AS_POWER, 0, 0, 0);
+    call(AS_POWER, 0, 1, 0, 0);
     for (;;)
         __asm__ volatile("pause");
 }
-static long create(const char *name) {
-    return sys(open, name, O_CREAT | O_EXCL | O_RDWR, 0600);
+#define test(e)                                                                                              \
+    do {                                                                                                     \
+        if (!(e)) {                                                                                          \
+            say("FAIL: " #e);                                                                                \
+            stop();                                                                                          \
+        }                                                                                                    \
+    } while (0)
+static int make(const char *p) {
+    return sys(open, p, O_CREAT | O_EXCL | O_RDWR, 0644);
 }
-static void check_name(const char *name, char expected) {
-    char ch = 0;
-    long fd = sys(open, name, O_RDONLY, 0);
-    test(fd >= 0);
-    test(sys(read, fd, &ch, 1) == 1 && ch == expected);
-    test(sys(close, fd, 0, 0) == 0);
+static int basic(int fd, long stamp) {
+    struct statx m;
+    register long flags __asm__("r10") = STATX_BASIC_STATS;
+    register struct statx *out __asm__("r8") = &m;
+    long ret;
+    __asm__ volatile("syscall"
+                     : "=a"(ret)
+                     : "a"(SYS_statx), "D"((long)fd), "S"(""), "d"(AT_EMPTY_PATH), "r"(flags), "r"(out)
+                     : "memory", "rcx", "r11");
+    return !ret && (m.stx_mask & STATX_BASIC_STATS) == STATX_BASIC_STATS && !(m.stx_mask & STATX_BTIME) &&
+           m.stx_mtime.tv_sec == stamp && m.stx_dev_minor == 2;
 }
-static void inspect(long file) {
-    char tag, data;
-    test(sys(read, file, &tag, 1) == 1);
-    long payload = sys(open, BODY, O_RDONLY, 0);
-    test(payload >= 0);
-    long size = sys(lseek, payload, 0, 2);
-    test((tag == 'A' && size == LIMIT - PAGE) || (tag == 'B' && size == PAGE + 1));
-    test(sys(lseek, payload, 0, 0) == 0);
-    test(sys(read, payload, &data, 1) == 1 && data == 'x');
-    test(sys(read, payload, &data, 1) == 1 && data == 0);
-    test(sys(lseek, payload, -1, 2) == size - 1);
-    test(sys(read, payload, &data, 1) == 1 && data == tag);
-    test(create(ROOT "new") == -ENOSPC);
-    if (tag == 'A')
-        say("[prism-test] PASS read A: full area, 96 entries");
-    else
-        say("[prism-test] PASS read B: 2 pages plus tag, 96 entries");
-}
+static char large[65536];
 __attribute__((force_align_arg_pointer)) void _start(void) {
     Info info;
-    test(call(AS_INFO, (long)&info, 0, 0) >= 0 && info.fs_max == LIMIT);
-    long marker = sys(open, MARK, O_RDONLY, 0);
-    if (marker >= 0) {
-        inspect(marker);
+    struct stat s;
+    struct statfs v;
+    long ts = 1709222399;
+    info.fs_alloc = 123;
+    test(!call(AS_INFO, (long)&info, 0, 0, 0) && info.fs_alloc == 123);
+    test(call(AS_QUERY, (long)&info, sizeof info - 1, ASTER_INFO_VERSION, 0) == -EINVAL);
+    test(call(AS_QUERY, (long)&info, sizeof info, 99, 0) == -EINVAL);
+    test(call(AS_QUERY, (long)&info, sizeof info, ASTER_INFO_VERSION, 0) == 0 && info.fs_max == 512 * MB);
+    if (info.fs_health == 2) {
+        test(make(D "never") == -EROFS);
+        say("PASS read-only");
         stop();
     }
-    test(marker == -ENOENT);
-    /* The on-disk name has 480 bytes including the final NUL. */
-    char path[481] = ROOT;
-    for (int i = sizeof(ROOT) - 1; i < 480; i++)
-        path[i] = 'a';
-    test(create(path) == -ENAMETOOLONG);
-    path[479] = 0;
-    /* Keep handles open: closing the last descriptor of a document
-     * publishes a dirty bank as well. Only the two fsyncs should commit. */
-    test(create(path) >= 0);
-    test(sys(unlink, path, 0, 0) == 0);
-    marker = create(MARK);
-    test(marker >= 0 && sys(write, marker, "A", 1) == 1);
-    long body = create(BODY);
-    test(body >= 0 && sys(write, body, "x", 1) == 1);
-    test(sys(ftruncate, body, LIMIT - PAGE, 0) == 0);
-    test(sys(ftruncate, body, LIMIT - PAGE + 1, 0) == -ENOSPC);
-    test(sys(lseek, body, -1, 2) == LIMIT - PAGE - 1);
-    test(sys(write, body, "A", 1) == 1);
-    test(sys(write, body, "!", 1) == -ENOSPC);
-    long tmp = create(TMP);
-    test(tmp >= 0 && sys(write, tmp, "B", 1) == 1);
-    test(sys(ftruncate, tmp, PAGE + 1, 0) == 0);
-    test(sys(rename, TMP, MARK, 0) == -ENOSPC);
-    check_name(TMP, 'B');
-    check_name(MARK, 'A');
-    char name[] = ROOT "f00";
-    for (int i = 0; i < 94; i++) {
-        name[sizeof name - 3] = '0' + i / 10;
-        name[sizeof name - 2] = '0' + i % 10;
-        test(create(name) >= 0);
+    int f = sys(open, NEW NOTE, O_RDONLY, 0);
+    if (f >= 0) {
+        if (info.fs_health == 1) {
+            test(make(D "untouched") == -EROFS);
+            test(sys(statfs, D, &v, 0) == 0 && v.f_bavail == 0);
+            say("PASS fallback protected");
+        }
+        char c = 0;
+        test(sys(read, f, &c, 1) == 1 && (c == 'A' || c == 'B'));
+        test(sys(fstat, f, &s, 0) == 0 && s.st_mtime == ts && s.st_size == 4097);
+        test(s.st_atime > 0 && s.st_ctime == 0 && basic(f, ts));
+        int g = sys(open, NEW "/media", O_RDONLY, 0);
+        test(g >= 0);
+        test(sys(lseek, g, -1, 2) == LAPS * 65536L - 1);
+        test(sys(read, g, &c + 0, 1) == 1 && c == 'Z');
+        test(sys(lseek, f, 0, 0) == 0 && sys(read, f, &c, 1) == 1);
+        if (c == 'B')
+            say("PASS snapshot-B");
+        else
+            say("PASS snapshot-A");
+        stop();
     }
-    test(create(ROOT "one-too-many") == -ENOSPC);
-    test(sys(mkdir, ROOT "dir", 0700, 0) == -ENOSPC);
-    test(sys(ftruncate, tmp, 1, 0) == 0);
-    test(sys(fsync, body, 0, 0) == 0);
-    test(sys(rename, TMP, MARK, 0) == 0);
-    check_name(MARK, 'B');
-    test(sys(ftruncate, body, PAGE + 1, 0) == 0);
-    test(sys(lseek, body, PAGE, 0) == PAGE);
-    test(sys(write, body, "B", 1) == 1);
-    test(sys(fsync, tmp, 0, 0) == 0);
-    say("[prism-test] PASS limits, rename, sparse file and commits A/B");
+    struct utsname build;
+    test(!sys(uname, &build, 0, 0) && build.sysname[0] == 'A' && build.release[2] == '9');
+    test(sys(mkdir, OLD, 0755, 0) == 0);
+    test(sys(mkdir, OLD "/空", 0755, 0) == 0);
+    f = make(OLD NOTE);
+    test(f >= 0);
+    test(sys(write, f, "A", 1) == 1);
+    test(sys(ftruncate, f, 4097, 0) == 0);
+    test(sys(statfs, D, &v, 0) == 0 && v.f_blocks == 131072 && v.f_bavail == 131070 && v.f_ffree == 4093);
+    test(sys(ftruncate, f, 512 * MB + 1, 0) == -ENOSPC);
+    test(sys(rename, OLD, OLD "/空/内", 0) == -EINVAL);
+    test(sys(rename, OLD, NEW, 0) == 0);
+    test(sys(stat, OLD NOTE, &s, 0) == -ENOENT && sys(stat, NEW NOTE, &s, 0) == 0);
+    struct timespec t[2] = {{ts, 0}, {ts, 0}};
+    test(sys(utimensat, AT_FDCWD, NEW NOTE, t) == 0);
+    t[0].tv_sec = ts - 10;
+    test(sys(utimensat, AT_FDCWD, NEW NOTE, t) == 0);
+    test(sys(fstat, f, &s, 0) == 0 && s.st_atime == ts - 10 && s.st_mtime == ts && s.st_ctime > 0 &&
+         basic(f, ts));
+    say("PASS AS_INFO old boundary, versioned query, statx and distinct time fields");
+    int g = make(NEW "/media");
+    test(g >= 0);
+    large[65535] = 'Z';
+    for (int i = 0; i < LAPS; i++) {
+        large[0] = i;
+        test(sys(write, g, large, sizeof large) == sizeof large);
+    }
+    test(sys(fsync, f, 0, 0) == 0);
+    test(sys(lseek, f, 0, 0) == 0 && sys(write, f, "B", 1) == 1);
+    test(sys(utimensat, AT_FDCWD, NEW NOTE, t) == 0);
+#ifdef FAULT_GUEST
+    test(sys(fsync, f, 0, 0) == -EIO);
+    test(make(D "after") == -EROFS);
+    say("PASS IO rejected");
     stop();
+#else
+    test(sys(fsync, f, 0, 0) == 0);
+    test(sys(statfs, NEW, &v, 0) == 0 && v.f_bavail == 131072 - 2 - 16384);
+    int fd = sys(open, NEW, O_DIRECTORY, 0);
+    Usage u;
+    test(fd >= 0 && call(AS_DISKUSE, fd, (long)&u, 0, 0) == 0);
+    test(u.folders == 1 && u.files == 2 && u.logical == 64 * MB + 4097 && u.allocated == 64 * MB + 8192);
+    test(sys(open, "/system/aster", O_WRONLY | O_TRUNC, 0) == -EROFS);
+    test(sys(open, NEW NOTE, O_TRUNC | O_RDONLY, 0) == -EACCES);
+    test(sys(fsync, -1, 0, 0) == -EBADF);
+    say("PASS create");
+    stop();
+#endif
 }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="48px" height="48px" viewBox="0 0 48 48">
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M -6 -4 L 6 -4 " transform="matrix(2, 0, 0, 2, 24, 24)"/>
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M -2 -7 L 2 -7 " transform="matrix(2, 0, 0, 2, 24, 24)"/>
+<path fill="none" stroke-width="1" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M 4 -4 C 4.552734 -4 5 -3.552734 5 -3 L 5 6 C 5 6.552734 4.552734 7 4 7 L -4 7 C -4.552734 7 -5 6.552734 -5 6 L -5 -3 C -5 -3.552734 -4.552734 -4 -4 -4 Z M 4 -4 " transform="matrix(2, 0, 0, 2, 24, 24)"/>
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M -2 -1 L -2 4 " transform="matrix(2, 0, 0, 2, 24, 24)"/>
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M 2 -1 L 2 4 " transform="matrix(2, 0, 0, 2, 24, 24)"/>
+</svg>

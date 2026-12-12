@@ -92,6 +92,10 @@ static err_t e_init(struct netif *n) {
     return ERR_OK;
 }
 static void status(struct netif *n) {
+    if (hw.nic != 2) {
+        hw.ip = hw.gw = 0;
+        return;
+    }
     hw.ip = ip4_addr_get_u32(netif_ip4_addr(n));
     hw.gw = ip4_addr_get_u32(netif_ip4_gw(n));
     if (!hw.ip)
@@ -106,9 +110,32 @@ static void status(struct netif *n) {
     logk("[%lu ms] IPv4 %s DNS %s\n", now() / MS, ip, dns);
     wake();
 }
+/* STATUS.LU is physical carrier, not a DHCP lease or an Internet test. */
+static void carrier(void) {
+    int state = (REG(8) & 2) ? 2 : 1;
+    if (hw.nic == state)
+        return;
+    hw.nic = state;
+    logk("[%lu ms] E1000 carrier %s\n", now() / MS, state == 2 ? "up" : "down");
+    if (state == 2) {
+        netif_set_link_up(&iface);
+        dhcp_start(&iface);
+    } else {
+        hw.ip = hw.gw = 0;
+        netif_set_link_down(&iface);
+        dhcp_stop(&iface);
+        netif_set_addr(&iface, NULL, NULL, NULL);
+    }
+    wake();
+}
 void net_tick(void) {
     if (!regs)
         return;
+    static u64 next_check;
+    if (now() >= next_check) {
+        next_check = now() + MS * 220;
+        carrier();
+    }
     for (int k = 0; k < RINGS; k++) {
         struct Rx *r = rx + ri;
         if (!(r->flags & 1))
@@ -150,8 +177,7 @@ void net_init(void) {
     netif_set_default(&iface);
     netif_set_status_callback(&iface, status);
     netif_set_up(&iface);
-    netif_set_link_up(&iface);
-    dhcp_start(&iface);
+    carrier();
     u64 until = now() + 1350 * MS;
     while (!hw.ip && now() < until) {
         net_tick();

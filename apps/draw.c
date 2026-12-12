@@ -56,6 +56,8 @@ void line(double x, double y, double a, double b, double l, unsigned c, double a
 static void style(const char *s, int size, int bold) {
     if (!layout)
         layout = pango_cairo_create_layout(cr);
+    if (size >= 11 && size < 24)
+        size += cfg.scale;
     size = CLAMP(size, 7, 89);
     bold = !!bold;
     if (!font[size][bold]) {
@@ -132,30 +134,58 @@ void icon(int id, int x, int y, int sz) {
     cairo_save(cr);
     cairo_translate(cr, x, y);
     cairo_scale(cr, sz / 48., sz / 48.);
-    unsigned top[] = {0x80dafa, 0xffef99, 0xb8f8e7, 0xffd29f, 0xcad1e4, 0xbdb3fb,
-                      0xffb691, 0xff9fbc, 0x7785a3, 0xdadcf1, 0xffdc6d, 0x8793fe};
-    unsigned bot[] = {0x5245eb, 0xff862d, 0x17afa1, 0xcc6799, 0x67799b, 0x6853dc,
-                      0xe53272, 0xf24383, 0x344268, 0x9299bf, 0xff9a42, 0x4235ad};
+
+    unsigned top[] = {0x63ffdc, 0xffef99, 0xb8f8e7, 0xffd29f, 0xcad1e4, 0xbdb3fb,
+                      0xffb691, 0xff9fbc, 0x7785a3, 0xdadcf1, 0xffdc6d, 0x8793fe,
+                      0x90b5bd, 0xffb983, 0x60dab8, 0x73e4ff, 0x8bf1d2, 0x83a2ba};
+    unsigned bot[] = {0x215ac0, 0xff862d, 0x17afa1, 0xcc6799, 0x67799b, 0x6853dc,
+                      0xe53272, 0xf24383, 0x344268, 0x9299bf, 0xff9a42, 0x4235ad,
+                      0x425c68, 0xc25328, 0x256e9b, 0x2569b3, 0x0f6386, 0x273c56};
     if (id < 0 || id >= COUNT(top))
         id = 8;
     if (id != FILES) {
-        rect(0, 2, 48, 47, 12, 0x11142f, .14);
-        path(0, 0, 48, 48, 12);
+        cairo_move_to(cr, 1, 10);
+        cairo_line_to(cr, 10, 1);
+        cairo_line_to(cr, 42, 1);
+        cairo_line_to(cr, 47, 6);
+        cairo_line_to(cr, 47, 38);
+        cairo_line_to(cr, 38, 47);
+        cairo_line_to(cr, 6, 47);
+        cairo_line_to(cr, 1, 42);
+        cairo_close_path(cr);
         gradient(top[id], bot[id]);
-        border(1, 1, 46, 46, 11, WHITE, .28);
     }
     switch (id) {
         case WEB:
-            dot(24, 24, 18, WHITE, .91);
-            dot(24, 24, 15.6, 0x5268ef, 1);
-            for (int j = 0; j < 12; j++) {
-                double a = j * M_PI / 6;
-                line(24 + 12 * cos(a), 24 + 12 * sin(a), 24 + 14 * cos(a), 24 + 14 * sin(a), 1, WHITE, .8);
-            }
-            tri(34, 13, 20, 21, 28, 27, 0xff9363);
-            tri(14, 35, 20, 21, 28, 27, WHITE);
-            dot(24, 24, 2.4, 0x384cac, 1);
+            ring(24, 24, 13, 3, WHITE, .95);
+            cairo_save(cr);
+            cairo_translate(cr, 24, 24);
+            cairo_rotate(cr, -.61);
+            cairo_scale(cr, 1, .31);
+            ring(0, 0, 22, 2.3, WHITE, 1);
+            cairo_restore(cr);
+            dot(34, 10, 4, 0xecfc8f, 1);
             break;
+        case AUDIO:
+            line(20, 30, 20, 15, 3, WHITE, 1);
+            line(20, 15, 35, 10, 3, WHITE, 1);
+            line(35, 10, 35, 27, 3, WHITE, 1);
+            dot(15, 31, 6, WHITE, 1);
+            dot(30, 28, 6, WHITE, 1);
+            break;
+        case ZIP:
+            for (int i = 0; i < 5; i++)
+                rect(19 + (i % 2) * 6, 4 + 4 * i, 5, 4, 0, WHITE, 1);
+            border(19, 25, 10, 12, 2, WHITE, 3);
+            break;
+        case TRASH:
+        case HELPICON:
+            cairo_save(cr);
+            cairo_scale(cr, 1.7, 1.7);
+            glyph(id == TRASH ? 22 : 21, 14, 14, WHITE);
+            cairo_restore(cr);
+            break;
+        case APPICON: logo(23, 25, 32, WHITE); break;
         case FILES:
             rect(1, 6, 22, 17, 5, 0xffba43, 1);
             rect(1, 10, 46, 32, 5, 0xffae30, 1);
@@ -175,7 +205,7 @@ void icon(int id, int x, int y, int sz) {
             tri(23, 38, 25, 32, 29, 36, 0xffae57);
             break;
         case PHOTO:
-            path(0, 0, 48, 48, 12);
+            path(1, 1, 46, 46, 9);
             cairo_clip(cr);
             dot(30, 16, 8, 0xfff8d9, 1);
             tri(-8, 46, 12, 17, 40, 46, 0x9660b0);
@@ -222,6 +252,13 @@ void icon(int id, int x, int y, int sz) {
                 line(16, 15 + 6 * j, 31 - (j == 3 ? 6 : 0), 15 + j * 6, 1.6, 0x8491b2, 1);
             break;
         case STAR: logo(24, 24, 36, WHITE); break;
+        case DESKICON:
+            border(8, 10, 32, 23, 3, WHITE, 1);
+            border(9, 11, 30, 21, 2, WHITE, 1);
+            line(24, 34, 24, 38, 3, WHITE, 1);
+            line(17, 39, 31, 39, 2, WHITE, 1);
+            logo(24, 21, 13, WHITE);
+            break;
         case WORLD:
             ring(24, 24, 16, 2, WHITE, 1);
             line(8, 24, 40, 24, 2, WHITE, 1);
@@ -375,7 +412,7 @@ void btn(const char *s, int x, int y, int w, int h, int primary) {
     rect(x, y, w, h, 8, bg, 1);
     if (hot)
         rect(x, y, w, h, 8, primary ? WHITE : ACCENT, .11);
-    label(s, x + 5, y + h / 2, w - 10, 13, 1, primary ? WHITE : INK, 0);
+    label(s, x + 5, y + h / 2, w - 10, 13, 1, primary == 2 ? WHITE : primary ? CONTRAST : INK, 0);
 }
 void picture(cairo_surface_t *s, int x, int y, int w, int h, double opacity) {
     if (!s || cairo_surface_status(s))

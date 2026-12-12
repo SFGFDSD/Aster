@@ -47,3 +47,6 @@ qemu-system-x86
 seabios
 7zip
 zip
+libwebp-dev
+
+openssl

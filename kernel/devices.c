@@ -17,20 +17,20 @@ u32 pci_find(u16 v, u16 dev) {
 static void enable(u32 b) {
     pci_set(b, 4, (pci_get(b, 4) & 65535) | 7);
 }
-static void wait_ata(int ready) {
-    u64 limit = tsc();
+static int wait_ata(int ready) {
+
     u8 s = 0;
     for (int i = 0; i < 2000000; i++) {
         s = inb(0x1f7);
         if (!(s & 0x80)) {
             if (s & 0x21)
-                panic("IDE fault status %x error %x", s, inb(0x1f1));
+                return -EIO;
             if (!ready || (s & 8))
-                return;
+                return 0;
         }
         spin();
     }
-    panic("IDE timeout %x %lu", s, tsc() - limit);
+    return -ETIMEDOUT;
 }
 static u16 bm;
 static u32 prdt[2] AL(32);
@@ -48,12 +48,13 @@ static void ide_init(void) {
     wait_ata(0);
     logk("IDE primary master %s %x\n", bm ? "bus master" : "PIO", bm);
 }
-void disk_io(u32 sector, u32 count, void *data, int writing) {
+int block_io(u32 sector, u32 count, void *data, int writing) {
     if (!count || count >= 256)
-        panic("invalid sector count");
+        return -EINVAL;
     u32 pa = phys(data);
     int dma = bm && !writing && count <= 128 && !(pa & 4095) && ((pa & 65535) + count * 512 <= 65536);
-    wait_ata(0);
+    if (wait_ata(0))
+        return -EIO;
     outb(0x1f6, 0xe0 | (sector >> 24));
     inb(0x3f6);
     inb(0x3f6);
@@ -83,29 +84,38 @@ void disk_io(u32 sector, u32 count, void *data, int writing) {
         }
         outb(bm, 8);
         outb(bm + 2, 6);
-        wait_ata(0);
+        if (wait_ata(0))
+            return -EIO;
         barrier();
         if (!(st & 3))
-            return;
+            return 0;
         bm = 0;
         logk("IDE fallback to PIO (%x)\n", st);
-        disk_io(sector, count, data, 0);
-        return;
+        return block_io(sector, count, data, 0);
     }
     outb(0x1f7, writing ? 0x30 : 0x20);
     while (count--) {
-        wait_ata(1);
+        if (wait_ata(1))
+            return -EIO;
         u32 words = 256;
         if (writing)
             asm volatile("rep outsw" : "+S"(data), "+c"(words) : "d"((u16)0x1f0) : "memory");
         else
             asm volatile("rep insw" : "+D"(data), "+c"(words) : "d"((u16)0x1f0) : "memory");
     }
-    wait_ata(0);
-    if (writing) {
-        outb(0x1f7, 0xe7);
-        wait_ata(0);
-    }
+    if (wait_ata(0))
+        return -EIO;
+    return 0;
+}
+int flush_ide(void) {
+    if (wait_ata(0))
+        return -EIO;
+    outb(0x1f7, 0xe7);
+    return wait_ata(0);
+}
+void disk_io(u32 sector, u32 count, void *data, int writing) {
+    if (block_io(sector, count, data, writing) || (writing && flush_ide()))
+        panic("system extent IO failed %u", sector);
 }
 static u32 *fb;
 static int pitch;
@@ -172,6 +182,7 @@ static void blit(u32 *s, int stride, int x, int y, int w, int h) {
 }
 static Event events[256];
 static int er, ew, ext, wheel, mc;
+static int pointer_gain = 100, rest_x, rest_y;
 static u8 mp[4];
 int has_event(void) {
     return er != ew;
@@ -258,6 +269,12 @@ static void input_tick(void) {
         int dx = mp[1] - ((mp[0] & 16) ? 256 : 0), dy = mp[2] - ((mp[0] & 32) ? 256 : 0);
         int scroll = wheel ? (int8_t)(mp[3] << 4) >> 4 : 0;
         pointer(0);
+        rest_x += dx * pointer_gain;
+        rest_y += dy * pointer_gain;
+        dx = rest_x / 100;
+        dy = rest_y / 100;
+        rest_x -= 100 * dx;
+        rest_y -= 100 * dy;
         hw.x = max(0, min(hw.width - 1, hw.x + dx));
         hw.y = max(0, min(hw.height - 1, hw.y - dy));
         pointer(1);
@@ -360,14 +377,28 @@ void dev_tick(void) {
 }
 i64 native(int op, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f) {
     switch (op) {
+        case AS_DISKUSE: return diskuse(a, (Usage *)b);
+        case AS_VOLUMES: return volumes((Volume *)a, b);
+        case AS_POINTER:
+            if (P->pid != 1 || a < 40 || a > 220)
+                return -EINVAL;
+            pointer_gain = a;
+            return 0;
         case AS_INFO:
-            if (!USER_OK(a, sizeof hw))
+        case AS_QUERY: {
+            _Static_assert(offsetof(Info, fs_alloc) == 72, "legacy Info size");
+            size_t n = op == AS_QUERY ? sizeof hw : offsetof(Info, fs_alloc);
+            if (op == AS_QUERY && (b < n || c != ASTER_INFO_VERSION))
+                return -EINVAL;
+            if (!USER_OK(a, n))
                 return -EFAULT;
+            volume_info();
             hw.ram_free = nfree / 256;
             hw.ram_total = ntotal / 256;
             hw.uptime = now() / MS;
-            *(Info *)a = hw;
+            memcpy((void *)a, &hw, n);
             return 0;
+        }
         case AS_PRESENT:
             if (P->pid != 1)
                 return -EPERM;
@@ -393,7 +424,10 @@ i64 native(int op, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f) {
         case AS_POWER:
             if (P->pid != 1)
                 return -EPERM;
-            sync_docs();
+            if (sync_docs() && !b)
+                return -EIO;
+            logk("[Aster] %s request, forced=%u, generation=%u\n", a == 1 ? "reset" : "S5", (u32)b,
+                 hw.fs_generation);
             if (a == 1) {
                 kcmd(0x64, 0xfe);
                 return 0;

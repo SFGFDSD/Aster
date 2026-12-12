@@ -4,6 +4,12 @@
 #define MAXRIGHT 64
 #define LIMIT (1024 * 1024)
 static Desc table[MAXDESC];
+int used_desc(void) {
+    int n = 0;
+    for (int i = 0; i < MAXDESC; i++)
+        n += !!table[i].type;
+    return n;
+}
 struct Packet {
     Packet *next;
     u32 size, off;
@@ -74,6 +80,8 @@ void close_fd(Proc *p, int fd) {
     if (noopfd(fd))
         return;
     Desc *d = p->fds[fd].d;
+    if (d && d->file)
+        release_locks(d->file, p->pid);
     p->fds[fd] = (Fd){};
     close_desc(d);
 }
@@ -460,6 +468,8 @@ static i64 single(Desc *d, int wr, void *buf, u64 n, i64 pos) {
         }
         if (S_ISDIR(f->mode))
             return -EISDIR;
+        if ((wr && (d->flags & O_ACCMODE) == O_RDONLY) || (!wr && (d->flags & O_ACCMODE) == O_WRONLY))
+            return -EBADF;
         i64 off = pos < 0 ? d->pos : pos;
         if (wr && (d->flags & O_APPEND))
             off = f->len;
@@ -674,4 +684,24 @@ int ioctl_k(Desc *d, u64 op, void *arg) {
         case FIONCLEX: return 0;
     }
     return -ENOTTY;
+}
+/* BSD flock belongs to an open description, including its dup references. */
+int file_flock(Desc *d, int op) {
+    if (!d || !d->file)
+        return -EBADF;
+    op &= ~LOCK_NB;
+    if (op == LOCK_UN) {
+        d->flock = 0;
+        return 0;
+    }
+    if (op != LOCK_SH && op != LOCK_EX)
+        return -EINVAL;
+    for (int i = 0; i < MAXDESC; i++) {
+        Desc *other = table + i;
+        if (other != d && other->refs && other->file == d->file && other->flock &&
+            (op == LOCK_EX || other->flock == LOCK_EX))
+            return -EAGAIN;
+    }
+    d->flock = op;
+    return 0;
 }

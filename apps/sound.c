@@ -26,7 +26,7 @@ static GstFlowReturn render(GstBaseSink *sink, GstBuffer *buffer) {
 }
 static gboolean start(GstBaseSink *sink) {
     Info hw = {0};
-    return !syscall(AS_INFO, &hw) && hw.pcm;
+    return !syscall(AS_QUERY, &hw, sizeof hw, ASTER_INFO_VERSION) && hw.pcm;
 }
 static void aster_sink_class_init(AsterSinkClass *c) {
     GstElementClass *e = GST_ELEMENT_CLASS(c);

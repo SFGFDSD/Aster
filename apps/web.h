@@ -1,0 +1,77 @@
+#pragma once
+#include "aster.h"
+#define BOOK_N 192
+#define HIST_N 150
+#define RECENT_N 24
+#define DOWNLOAD_N 18
+#define SITE_MAX (256u * 1024u)
+#define SCHEME "aster-page"
+#define LOCAL SCHEME "://"
+#define HTTP(x) (g_str_has_prefix(x, "https://") || g_str_has_prefix(x, "http://"))
+#define PREFIX(x, p) (g_str_has_prefix(x, p) && ((x)[strlen(p)] == '/' || !(x)[strlen(p)]))
+typedef struct {
+    int kind, id;
+    time_t stamp;
+    uint64_t oid;
+    char title[150], uri[2050], folder[80];
+} Record;
+typedef struct {
+    Editor address, query;
+    int panel, page, item, find, first, selected, count, order[MAXTABS], history, last;
+    WebKitWebContext *ctx;
+    char link[4096];
+} Chrome;
+typedef struct {
+    int state, percent;
+    WebKitDownload *job;
+    WebKitWebContext *origin; /* weak: never prolong a private/app session for a retry */
+    const char *reason;
+    char name[201], tmp[512], path[512], uri[2050];
+    guint64 total, got;
+    uint64_t oid;
+} Download;
+extern Tab tabs[MAXTABS], board;
+extern Chrome chrome[NWINDOW];
+extern Record books[BOOK_N], past[HIST_N], recent[RECENT_N], session[MAXTABS];
+extern int nbooks, npast, nrecent, nsession, npins;
+extern Record pins[MAXTABS], links[4];
+void toggle_pin(Tab *);
+extern Download downloads[DOWNLOAD_N];
+static inline int app_of(Tab *t) {
+    return t && inner(t->owner) ? windows[t->owner].app : -1;
+}
+static inline int visible(Tab *t) {
+    return t && inner(t->owner) && t == view_for(t->owner) && windows[t->owner].visible;
+}
+void remember(Tab *t, int closed);
+void library_load(void);
+void library_act(int id, int a, int k);
+int library_save(int session);
+void project_choice(int);
+void web_go(Tab *t, const char *s);
+void web_select(int id, int ix);
+int new_tab(int id, const char *s);
+void delete_tab(int ix);
+int browser_window(int priv, const char *s);
+void web_forward_key(int id, guint, int, int);
+void web_video(Tab *);
+void web_composite(Tab *, int, int);
+void downloads_attach(WebKitWebContext *);
+void web_clear(int);
+void web_tab_release(Tab *);
+int valid_url(const char *s, int local);
+int same_origin(const char *, const char *);
+void site_data(Tab *t, int load);
+void site_tick(Tab *t);
+void site_uri(int k, char *path);
+int fix_record(Record *r);
+int book_index(const char *uri);
+void new_site_window(int i);
+void file_request(int id, int op);
+void upload_result(const char *);
+void grant_popup(int);
+int popup_policy(Tab *);
+int popup_exception(Tab *);
+void popup_apply(void);
+void last_session(int);
+void library_visit(void);

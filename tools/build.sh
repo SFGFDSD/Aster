@@ -3,7 +3,7 @@
 # This is a host build; neither the host kernel nor a host root tree is staged.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-WORK=${WORK:-/var/tmp/aster-0.8}
+WORK=${WORK:-/var/tmp/aster-0.9}
 mkdir -p "$WORK"
 WORK=$(cd "$WORK" && pwd)
 [[ $WORK != / && $WORK != "$ROOT" && $WORK != "$HOME" && ! $WORK =~ [[:space:]] ]] || { echo 'Use a separate WORK directory without whitespace' >&2; exit 2; }
@@ -52,9 +52,9 @@ apps(){
     libs=$(pkg-config --libs "$group")
     if [[ $group == webkit* ]]; then
       # The app exports physical keyboard lookup hooks to the dynamic GTK library.
-      gcc -O2 -g -Wall -Wno-deprecated-declarations -Wno-misleading-indentation \
-          -Wl,--export-dynamic "${inc[@]}" $flags "$ROOT"/apps/{desktop,web,draw,files,keyboard,display}.c \
-          "${ld[@]}" ${libs//-latk-1.0/-l:libatk-1.0.so.0} -lm -o "$WORK/aster"
+      gcc -O2 -ffile-prefix-map="$ROOT"=/aster-src -ffile-prefix-map="$WORK"=/aster-build -ffile-prefix-map="${H:-$ROOT}"=/ -Wall -Wno-deprecated-declarations -Wno-misleading-indentation \
+          -Wl,--export-dynamic "${inc[@]}" $flags "$ROOT"/apps/{desktop,web,browser,library,draw,files,keyboard,display,preferences,notes,ime,archive,sites}.c \
+          "${ld[@]}" ${libs//-latk-1.0/-l:libatk-1.0.so.0} -lm -lz -lwebp -o "$WORK/aster"
     else
       gcc -O2 -Wall -fPIC -shared "${inc[@]}" $flags "$ROOT/apps/sound.c" \
           "${ld[@]}" $libs -o "$WORK/libgstastersink.so"
@@ -63,9 +63,21 @@ apps(){
 }
 media(){
   python3 "$ROOT/tools/wallpaper.py" "$WORK"
+  python3 "$ROOT/tools/skies.py" "$WORK"
   python3 "$ROOT/tools/orbit.py" "$WORK"
 }
 kernel(){ extract_lwip; make --no-print-directory -C "$ROOT" WORK="$WORK" -j"$JOBS" kernel; }
+# Incremental/reference route: no user data is read from the base and no
+# guest executables are ever run by the host. Rebuild kernel, apps and artwork.
+from08(){
+  : "${BASE08:?Set BASE08 to a separate, powered-off, known-good 0.8 VDI}"
+  [[ ! -e $WORK/root && ! -L $WORK/root ]] || { echo 'Use a fresh WORK' >&2; exit 2; }
+  python3 "$ROOT/tools/base_runtime.py" "$WORK" "$BASE08"
+  kernel; apps
+  python3 "$ROOT/tools/skies.py" "$WORK"
+  python3 "$ROOT/tools/base_runtime.py" "$WORK"
+  image
+}
 stage(){
   if [[ -e $WORK/root || -L $WORK/root ]]; then
     [[ -f $WORK/root/system/aster && ! -L $WORK/root ]] || { echo 'Refusing to remove a non-Aster runtime tree' >&2; exit 2; }
@@ -73,6 +85,7 @@ stage(){
   fi
   xz -dc "$ROOT/third-party/NOTICES.txt.xz" > "$WORK/third-party.txt"
   python3 "$ROOT/tools/runtime.py" "$WORK"
+  python3 "$ROOT/tools/base_runtime.py" "$WORK"
 }
 image(){
   # No in-place writes to a previously booted disk by default.
@@ -87,11 +100,11 @@ image(){
   qemu-img compare -f raw -F vdi "$WORK/aster.raw" "$WORK/Aster.vdi"
   python3 "$ROOT/tools/vm.py" "$WORK/Aster.vdi" "$WORK/Aster.vbox"
   qemu-img check -f vdi "$WORK/Aster.vdi"
-  python3 "$ROOT/tools/verify.py" --clean --system "$WORK/SYSTEM.id" --vm "$WORK/Aster.vbox" "$WORK/Aster.vdi"
+  python3 "$ROOT/tools/verify.py" --clean --system "$WORK/SYSTEM.id" --profile --vm "$WORK/Aster.vbox" "$WORK/Aster.vdi"
   (cd "$WORK"; sha256sum Aster.vdi Aster.vbox >SHA256SUMS; sha256sum aster.raw; cat SHA256SUMS)
 }
 case ${1:-all} in
-  kernel|apps|media|mesa|stage|image) "$1" ;;
+  kernel|apps|media|mesa|stage|image|from08) "$1" ;;
   all) kernel; mesa; apps; media; stage; image ;;
-  *) echo "Usage: WORK=/path/to/new/dir $0 {all|kernel|mesa|apps|media|stage|image}" >&2; exit 2 ;;
+  *) echo "Usage: WORK=/path/to/new/dir $0 {all|kernel|mesa|apps|media|stage|image|from08}" >&2; exit 2 ;;
 esac

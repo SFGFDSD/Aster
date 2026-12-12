@@ -252,3 +252,4 @@ guest_path	provider
 /usr/share/mime/mime.cache	shared-mime-info
 /usr/share/zoneinfo/Asia/Shanghai	tzdata
 /system/ThirdParty.txt	Aster+Debian-notices
+/system/pinyin.tsv	Unicode-Unihan

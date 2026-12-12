@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="48px" height="48px" viewBox="0 0 48 48">
+<defs>
+<linearGradient id="linear-pattern-0" gradientUnits="userSpaceOnUse" x1="4" y1="0" x2="37" y2="49">
+<stop offset="0" stop-color="rgb(100%, 86.27451%, 42.745098%)" stop-opacity="1"/>
+<stop offset="1" stop-color="rgb(100%, 60.392157%, 25.882353%)" stop-opacity="1"/>
+</linearGradient>
+</defs>
+<path fill-rule="nonzero" fill="url(#linear-pattern-0)" d="M 1 10 L 10 1 L 42 1 L 47 6 L 47 38 L 38 47 L 6 47 L 1 42 Z M 1 10 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 24 6.75 C 27 19.5 29.25 21 40.5 24 C 30 25.5 27.75 27.75 24 39 C 21 26.25 21 25.5 9 24 C 21 21.75 22.5 20.25 24 6.75 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 41.25 24 C 28.5 27 27 29.25 24 40.5 C 22.5 30 20.25 27.75 9 24 C 21.75 21 22.5 21 24 9 C 26.25 21 27.75 22.5 41.25 24 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 24 41.25 C 21 28.5 18.75 27 7.5 24 C 18 22.5 20.25 20.25 24 9 C 27 21.75 27 22.5 39 24 C 27 26.25 25.5 27.75 24 41.25 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 6.75 24 C 19.5 21 21 18.75 24 7.5 C 25.5 18 27.75 20.25 39 24 C 26.25 27 25.5 27 24 39 C 21.75 27 20.25 25.5 6.75 24 "/>
+<path fill-rule="nonzero" fill="rgb(100%, 100%, 100%)" fill-opacity="1" d="M 39 12 C 39 15 34.5 15 34.5 12 C 34.5 9 39 9 39 12 "/>
+</svg>

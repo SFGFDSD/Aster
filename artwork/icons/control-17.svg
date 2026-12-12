@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="48px" height="48px" viewBox="0 0 48 48">
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M -7 -7 L -3 -7 " transform="matrix(2, 0, 0, 2, 24, 24)"/>
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M -7 -7 L -7 -3 " transform="matrix(2, 0, 0, 2, 24, 24)"/>
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M -7 -7 L -3 -7 " transform="matrix(0.000000000000000122, 2, -2, 0.000000000000000122, 24, 24)"/>
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M -7 -7 L -7 -3 " transform="matrix(0.000000000000000122, 2, -2, 0.000000000000000122, 24, 24)"/>
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M -7 -7 L -3 -7 " transform="matrix(-2, 0.000000000000000245, -0.000000000000000245, -2, 24, 24)"/>
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M -7 -7 L -7 -3 " transform="matrix(-2, 0.000000000000000245, -0.000000000000000245, -2, 24, 24)"/>
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M -7 -7 L -3 -7 " transform="matrix(-0.000000000000000367, -2, 2, -0.000000000000000367, 24, 24)"/>
+<path fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter" stroke="rgb(7.843137%, 14.509804%, 20.784314%)" stroke-opacity="1" stroke-miterlimit="10" d="M -7 -7 L -7 -3 " transform="matrix(-0.000000000000000367, -2, 2, -0.000000000000000367, 24, 24)"/>
+</svg>
