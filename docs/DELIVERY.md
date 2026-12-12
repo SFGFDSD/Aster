@@ -9,8 +9,9 @@
 | 文件后缀 | 用途 |
 |---|---|
 | `VirtualBox.7z` | **直接启动用这一份**。完整解压得到 `Aster/`，另复制试验机再添加 `.vbox`。不要启动唯一基准盘 |
-| `Transfer.zip` | 要带入自己的项目、演练灯廊、迁旧盘或导出时用。内含 `Transfer/`、校验程序、合成网页和清单，宿主 Python 3.11+，无需编译 |
-| `Guide.pdf` | 带真实客体截图的九页试用手册。图片来自本次 QEMU 操作，不是默认 VirtualBox 认证。完整说明仍以文本手册为准 |
+| `Transfer.zip` | 要带入自己的项目、演练灯廊和回声笺、迁旧盘或导出时用。内含 `Transfer/`、校验程序、合成网页和清单，宿主 Python 3.11+，无需编译 |
+| `Guide.pdf` | 带真实客体截图的十二页试用手册，含回声笺写入与冷启对照。图片来自本次 QEMU 操作，不是默认 VirtualBox 认证。完整说明仍以文本手册为准 |
+| `Storage.html` | 只读离线报告。可切换两张真实截屏、查看记录和校验值。不是操作系统模拟器，不负责存档。要自己测试请用 Transfer 里的 `IndexedDB.html` |
 | `From08.xz` | **可选的小带宽替代**，搭配 Transfer 和从旧版发行包全新解出的 0.8 空盘。`carry.py` 直接读取此文件；不要先解开它。结果与完整版 VM 的盘和配置逐字节相同。**不用于升级使用过的盘** |
 | `Source.zip` | 此次交接提交的文件树，不含 `.git`。内含内核、桌面、依赖清单、许可、lwIP 源码、构建入口和测试。先读 [BUILD.md](BUILD.md) |
 | `Commits.bundle` | 可选的 Git 增量，需本地已有 `v0.8.0` 所指的完整提交。保留分步审查记录，不需登录或联网 |
@@ -47,7 +48,7 @@ python3 tests/evidence.py check ../Evidence
 python3 tests/recheck.py ../Evidence              # 核对脚本、输入与可重读的事件数值
 ```
 
-`--clean` 和 `--profile` 只对未登记、未改动的基准。旧版救援、虚拟机完整克隆、新旧 UUID 冲突都先看 [TRANSFER.md](TRANSFER.md)；不能从一个差分盘的父盘推断最新内容。没有下载源档和证据时，试用不需要它们对应的检查命令。`signed` 还需 `sqv` 和可信 Debian 密钥环。`recheck.py --audio` 另用 NumPy 与 python-soundfile 对照 PCM。只拿到轻量文字档 `EvidenceText.7z` 时，解压出 `EvidenceText/`，把上述两条证据命令的目录改为 `../EvidenceText`，不要加 `--audio`。它不含图片和声音，不能凭它核画面或听音。
+`--clean` 和 `--profile` 只对未登记、未改动的基准。旧版救援、虚拟机完整克隆、新旧 UUID 冲突都先看 [TRANSFER.md](TRANSFER.md)；不能从一个差分盘的父盘推断最新内容。没有下载源档和证据时，试用不需要它们对应的检查命令。`signed` 还需 `sqv` 和可信 Debian 密钥环。`recheck.py ../Evidence --audio` 另用 NumPy 与 python-soundfile 对照 PCM。只拿到轻量文字档 `EvidenceText.7z` 时，解压出 `EvidenceText/`，把上述两条证据命令的目录改为 `../EvidenceText`，不要加 `--audio`。它不含图片和声音，不能凭它核画面或听音。
 
 ## 维护者：取得提交，不发布
 
@@ -92,7 +93,7 @@ python3 tools/package.py depot /path/to/Upstream/sources /path/to/Upstream/index
 ```
 
 3. 从生成的附件重新解压至**另一目录**。执行上文的包内校验，核对源树，走 BUILD 路线 A。用 `qemu-img compare -f raw -F vdi "$WORK/aster.raw" ../Aster/Aster.vdi` 比较整块逻辑盘。按 [VBOX.md](VBOX.md) 先在副本上检查登记，再分别做现场硬件测试或明确标为未测。不要混用 IEM 和默认引擎。
-4. `T16`：在已验过的解压版 Source 根目录，使用一个全新的短路径 `T`。以下可先用 `tests/rollback.py` 创建只含两份合成便笺的旧盘；已有该专用样本时跳过创建，不要使用个人盘。脚本检验助手文件的一致性，在 TCG 用 PS/2 走手册，逐次重开新进程，最后重新读旧版副本。离线测试不会启用 F8 访问网络。还要人工对照关键画面。
+4. `T16`：在已验过的解压版 Source 根目录，使用一个全新的短路径 `T`。以下可先用 `tests/rollback.py` 创建只含两份合成便笺的旧盘；已有该专用样本时跳过创建，不要使用个人盘。脚本检验助手文件与 IndexedDB 单页样例的一致性，在 TCG 用 PS/2 走手册和回声笺关机核对，逐次重开新进程，最后重新读旧版副本。离线测试不会启用 F8 访问网络。还要人工对照关键画面。
 
 ```bash
 T=$(mktemp -d /var/tmp/ast.XXXXXXXX)
@@ -100,7 +101,7 @@ python3 tests/rollback.py "$BASE08" "$T/pair" --create
 python3 tests/handbook.py ../Aster ../Transfer "$T/session" --old "$T/pair/test.vdi"
 ```
 
-5. `T16` 的实际结果单独放在同批证据包及外部交接单，不在待测压缩包里预写通过。只挑选无敏感数据的合成用例日志、图像和有权提供的素材；外站用 `tests/evidence.py summary` 只留数值。不要递归归档测试输出。逐件人工审查后运行 `python3 tests/evidence.py seal /path/to/Evidence --reviewed`，用 7-Zip 打包，从另一目录完整解压再执行 `check`。核对 PDF 截图、文字、页数。最后对附件求 SHA-256。清单不含自身、Release 草稿或未打算交付的文件。
+5. `T16` 的实际结果单独放在同批证据包及外部交接单，不在待测压缩包里预写通过。只挑选无敏感数据的合成用例日志、图像和有权提供的素材；外站用 `tests/evidence.py summary` 只留数值。不要递归归档测试输出。逐件人工审查后运行 `python3 tests/evidence.py seal /path/to/Evidence --reviewed`，用 7-Zip 打包，从另一目录完整解压再执行 `check`。核对 PDF 截图、文字、页数。可用 `python3 tools/storage_receipt.py ../Evidence NewCard.html` 从已经复核的**本批完整版**证据重建 Storage.html（只接受本次两张原 PNG 和配套清单）。最后对附件求 SHA-256。清单不含自身、Release 草稿或未打算交付的文件。
 
 ## 仍未获准的步骤
 

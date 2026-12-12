@@ -61,7 +61,7 @@ bash tools/build.sh all 2>&1 | tee "$WORK/build.log"
 | `kernel/fs.c`、`kernel/io.c`、`kernel/locks.c`、`kernel/abi.c`、`api.h` | PrismFS、描述符、锁、系统调用和原生桌面 ABI |
 | `apps/desktop.c`、`draw.c`、`preferences.c`、`ime.c` | 合成、焦点、任务栏、设置、日历和中文输入 |
 | `apps/files.c`、`archive.c`、`notes.c` | 原生文件工作台、按项 ZIP/复制、编辑器与照片 |
-| `apps/web.c`、`browser.c`、`library.c`、`sites.c` | 引擎生命周期、本地目录授权、浏览器界面、记录与下载、应用身份和快照 |
+| `apps/web.c`、`browser.c`、`library.c`、`sites.c`、`webstore.c` | 引擎生命周期、本地目录授权、浏览器界面、记录与下载、应用身份、原生 IndexedDB 与文本快照 |
 | `tools/{disk,vm,prism,verify,transfer}.py` | 建盘、校验、两代格式与离线交换 |
 
 在另一个源码副本中 `bash tools/icons.sh` 可从实际绘制路径再生成 42 份 SVG，客体用同源 Cairo 几何而非网络图标。`tools/wallpaper.py`、`tools/skies.py` 与 `tools/orbit.py` 分别生成本机背景、五款景观和时码影片。`python3 tools/pinyin_table.py /path/to/Unihan.zip` 会重写 `artwork/pinyin.tsv`；仅使用 [许可说明](../third-party/README.md) 对应版本，运行后检查差异。
@@ -78,6 +78,7 @@ I="$WORK/Aster.vdi"; T="$WORK/qa"; mkdir "$T"
 python3 tests/prism.py "$WORK/kernel.bin"
 python3 tests/faults.py "$WORK"
 python3 tests/pressure.py "$WORK/kernel.bin"
+python3 tests/wal.py "$WORK/kernel.bin"
 python3 tests/tones.py "$WORK/kernel.bin" "$T/tones"
 python3 tests/migration.py "$I"
 python3 tests/desktop.py "$I" "$T/desktop" --media
@@ -86,21 +87,26 @@ python3 tools/orbit_qemu.py "$I" "$T/desktop/write/orbit.wav"  # 仅限参考 Or
 python3 tests/journey.py "$I" "$T/journey"
 python3 tests/usage.py "$T/journey/work/test.vdi"
 python3 tests/churn.py "$T/journey/work/test.vdi" "$T/churn"
-for suite in workbench workspace conflicts titles retention guard limit_ui recovery_ui draft upgrade replica appstate variants focus latency; do
+for suite in workbench workspace conflicts titles retention guard limit_ui recovery_ui draft upgrade replica echo appstate variants focus latency; do
   python3 tests/"$suite".py "$I" "$T/$suite"
 done
 python3 tests/receipts.py "$T/workspace" --edited "$T/journey"
 # 临时自签 TLS 与 HTTP 合成站：确保 127.0.0.1 的 8765、8766、8767、8768 空闲
-for suite in downloads continuity identity reserve tabs; do
+for suite in downloads continuity identity reserve tabs indexed; do
   python3 tests/"$suite".py "$I" "$T/$suite"
 done
+# 上一步完成后才能使用其专用合成盘。不能代入私人盘：
+python3 tests/store_restore.py "$I" "$T/indexed" "$T/store-restore"
 # 同一段 Orbit 的双流 MSE。实际输出包括播放结果和独立的严格音频对照。
 python3 tests/media_source.py "$I" "$T/dual" --pace 1.12
 python3 tools/analyse.py --log "$T/dual/serial.log" --wav "$T/dual/orbit.wav"
 python3 tools/orbit_qemu.py "$I" "$T/dual/orbit.wav"
+python3 tests/orbit_frames.py "$I" "$T/desktop/write" "$T/dual"
 ```
 
 这些测试在 QEMU 的一次性盘副本上注入 PS/2 和读屏，使用 1280×800、默认主题和输入速度；网页初始化过慢可使用脚本 `--pace` 选项，不能删除断言来换取通过。`draft.py` 有一台故意终止的模拟器。`faults.py` 使用单独链接的错误注入内核，冷读换回正式内核。`python3 tests/rollback.py "$BASE08" "$T/old-pair" --create` 可在 0.8 **空盘副本**内通过 PS/2 新建两份测试文档。`python3 tests/upgrade.py "$I" "$T/upgrade-real" --old "$T/old-pair/test.vdi"` 测迁移；`python3 tests/rollback.py "$T/old-pair/test.vdi" "$T/back08"` 回到旧盘另一副本上核查。`upgrade.py --old` 只接受实验室专门准备的两篇便笺样盘，不是迁移入口。`tests/export.py` 仅用两代有效的 0.8 v1 测试盘。
+
+`indexed` 在 8765 建仅限回环的 HTTP 样例，检查同源应用、普通与隐私环境、事务完成、回滚、超限、真冷读和清理；需要 Python 的 sqlite3 模块。不要并行运行其他占用相同端口的试验。`store_restore` 从 `indexed/work` 的 S5 副本进行全卷导出、预演及同版 `rebuild`，核对文件树后从新机读回两条记录。`replica` 验本地改名和换来源，`echo` 从 `examples/IndexedDB.html` 做单页演练。`wal` 在 384 MiB 的另制小盘上验证易失共享索引、持久 WAL、附件复制和拒绝忙时清理。仅针对 WebKitGTK 2.54.3 / 4.1 的目录和预算行为；升级库必须重走这些测试，不能只看构建通过。
 
 `guard` 首先制造满条目副本，测试仅对演练中的新文档显式放弃未保存内容，不能换成私人盘。`recovery_ui` 在程序自己刚创建的双代试盘上破坏头校验。`latency` 的耗时包括 PS/2、虚拟机、截屏或日志轮询，不是 `fsync` 的内核剖析时间。`media_source` 从盘内样片临时分轨封装，不向外下载。`orbit_qemu` 对齐失败时请记录实际偏差，不能通过挑换片段或每秒重新对齐来宣布通过。
 

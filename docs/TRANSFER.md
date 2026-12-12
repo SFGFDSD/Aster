@@ -81,6 +81,22 @@ python3 tools/check_exchange.py verify /lab/sent --compare /lab/demo/manifest.js
 
 实测例：只把 `GALLERY` 后的 `01` 改为 `41` 再发送整个项目，导出仍为 14 项、43,204 B。目录 `灯廊` 的时间和 `灯廊/index.html` 的 SHA-256、时间共两行差异；其余无差异。副本有 14 个不同的 ID，不算内容差异。若没有编辑过，出现意外差异先核对输入盘、路径、导出范围及宿主解压时是否损失时间。
 
+### 网页应用的数据随什么走？
+
+- **带走内容**：优先用网页自己的导出按钮，把得到的业务文件放入发件箱，再按第 2 节导出。这比把数据库目录当作品复制更适合换系统。只复制 `index.html` 或收藏不会带走数据库、文本快照或账号。第一次导入可以先试单页 [回声笺](GUIDE.md#回声笺)。
+- **保留可恢复状态**：等网页写完，正常关机后留整机备份。独立应用分别使用 `.aster/IDB-编号`、`.aster/State-编号`，还依赖应用登记、原件身份和来源。不要单拷或改名 SQLite 文件；刚提交的数据可能还在 `-wal` 日志里，附件还在别的文件中。`-shm` 索引由引擎重建。不要把隐藏文件当成清理缓存的目标。
+- **同版另建副本**：对已关机、两代正常、已核验的独立 0.9 盘，先 `--all` 另导一份清单和 ZIP，再从这份**盘**向同一固定区的干净 0.9 盘预演和重建。`Personal.zip` 含私密状态，不能分享；它不是 `rebuild` 的输入，也不能直接解压到收件箱来恢复应用。所有输出路径必须不同且不存在。
+
+```sh
+python3 tools/transfer.py export /lab/live/Clone.vdi /lab/archive --all
+python3 tools/check_exchange.py verify /lab/archive
+python3 tools/transfer.py rebuild /lab/live/Clone.vdi /lab/clean/Aster.vdi /lab/copy-plan --system docs/SYSTEM.id --source-system docs/SYSTEM.id --plan
+# 审核计划后再执行：
+python3 tools/transfer.py rebuild /lab/live/Clone.vdi /lab/clean/Aster.vdi /lab/copy --system docs/SYSTEM.id --source-system docs/SYSTEM.id
+```
+
+确认 `OK`、`manifest.json` 与计划中的文件、ID、时间和哈希，添加新目录里的 `Aster-0.9.vbox`，从原有应用图标检查记录。换系统指纹时这不是升级工具，**不能跨开发镜像重组**。旧版仅存在于内存的 IndexedDB 在关机后没有可导入的持久副本。已损坏、只读或提示回退时不要照搬此例，先看第 4 节。
+
 ## 3　从 0.8 迁至 0.9
 
 本次提供的 `docs/BASE08.id` 匹配 0.8 正式发行固定区，不等于整盘哈希。对照 [基线说明](BASELINE.md)。自己编译的旧盘若不匹配，先找到当时可信的 `SYSTEM.id`；不要现场对未知盘算一个摘要当作可信基准。
