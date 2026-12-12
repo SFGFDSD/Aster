@@ -78,7 +78,10 @@ static int next_site_id(void) {
         char p[512], q[512];
         FMT(p, CFG "/State-%u", serial);
         FMT(q, CFG "/Source-%u", serial);
-        if (access(p, F_OK) && access(q, F_OK))
+        char db[128];
+        FMT(db, DOCS AS_INDEX_PREFIX "%u", serial);
+        if (access(p, F_OK) && errno == ENOENT && access(q, F_OK) && errno == ENOENT && access(db, F_OK) &&
+            errno == ENOENT)
             return serial;
     }
     return 0;
@@ -186,6 +189,10 @@ static int resolve_site(int k) {
 void run_site(int k) {
     if (k < 0 || k >= APPCAP || !sites[k].enabled)
         return;
+    if (site_cleaning(sites[k].id)) {
+        toast("正在清理此应用，请稍候");
+        return;
+    }
     int win = web_app_running(k);
     if (win >= 0) {
         active_win(win);
@@ -368,7 +375,7 @@ static void modify(int k, const char *url, const char *title) {
     const char *invalid;
     if (!g_utf8_validate(initial, -1, &invalid))
         initial[invalid - initial] = 0;
-    askfield("应用名称  ·  自动保存本地快照，请勿输入敏感信息", initial);
+    askfield("应用名称  ·  数据库与快照留在本机，请勿输入敏感信息", initial);
     char *file = local_choice ? g_filename_from_uri(uri_edit, NULL, NULL) : NULL;
     askfield(local_choice ? "入口路径 · 下面选择授权范围" : "起始地址 · 仅限同源", file ? file : uri_edit);
     g_free(file);
@@ -468,6 +475,10 @@ void site_action(int a, int k) {
         return;
     }
     Site *s = &sites[k], old = *s;
+    if (s->enabled && site_cleaning(s->id)) {
+        toast("正在清理此应用，请稍候");
+        return;
+    }
     int id = web_app_running(k);
     switch (a) {
         case SITE_RUN: run_site(k); return;
@@ -525,13 +536,10 @@ void site_action(int a, int k) {
             pick_editor(NULL);
             return;
         }
-        case SITE_DEL:
-            ask(id, SITE_REMOVE, k, "卸载网页应用？",
-                "移除图标和存储快照。不删除原文件、应用库中的副本或收藏。", "确认卸载");
-            return;
+        case SITE_DEL: site_preview(k, id, 1); return;
         case SITE_REMOVE:
-            if (id >= 0)
-                site_discard(id);
+            if (!s->enabled || hw.fs_health)
+                return;
             *s = (Site){};
             break;
         case SITE_PIN: s->place ^= 4; break;
@@ -585,7 +593,7 @@ void site_action(int a, int k) {
             if (replace) {
                 pending_switch = updated;
                 ask(-1, SITE_SWITCH, k, "确认切换到其他来源？",
-                    "为新来源分配独立身份。旧快照留在个人卷，不会交给新来源。", "切换入口");
+                    "更换应用身份。原数据库与快照保留在个人卷，新来源不可用。", "切换入口");
                 askfield("新来源（点击复制）", updated.uri);
                 pick_editor(NULL);
                 return;
@@ -635,23 +643,18 @@ void site_action(int a, int k) {
         return;
     }
     if (a == SITE_REMOVE) {
-        char p[512];
-        FMT(p, CFG "/State-%d", old.id);
-        int ok = !unlink(p) || errno == ENOENT;
-        receipt(old.id, p);
-        ok &= !unlink(p) || errno == ENOENT;
-        if (!ok || !commit()) {
-            toast("入口已卸载，但部分快照未能清理");
-            files_refresh();
-            return;
-        }
+        /* Keep the window if the registry failed to commit. After success
+         * use the old numeric identity even if its slot is reused. */
+        if (id >= 0)
+            site_discard(id);
+        site_purge(old.id, 1, id >= 0);
+        files_refresh();
+        return;
     }
     if (a == SITE_OK && id >= 0)
         STR(windows[id].title, s->name);
     files_refresh();
-    toast(a == SITE_REMOVE ? "应用已卸载 · 原文件保留"
-          : old.enabled    ? "已更新应用入口"
-                           : "已添加应用 · 在设置中可管理");
+    toast(old.enabled ? "已更新应用入口" : "已添加应用 · 在设置中可管理");
 }
 /* App-only checkpoint. WebKit match patterns do not have an origin's port
  * semantics. Match the host and check the exact origin (including the port)
@@ -731,8 +734,15 @@ static void snapshot(GObject *o, GAsyncResult *res, gpointer arg) {
                 }
             } else
                 stop_saving(t, "应用存储超出 256 KiB 快照上限");
-            if (ok && r->final && t->wantsave > 0)
-                t->wantsave = 2;
+            /* Also publish pending engine files (including the WAL), even
+             * if localStorage itself was unchanged. This is NOT a promise to
+             * finish application transactions still in flight. */
+            if (ok && r->final && t->wantsave > 0) {
+                if (commit())
+                    t->wantsave = 2;
+                else
+                    stop_saving(t, "数据库或快照未能提交 · 请检查个人卷");
+            }
             g_free(s);
         }
     }
@@ -875,6 +885,10 @@ void site_discard(int id) {
     finishing = 0;
 }
 int site_shutdown(int mode) {
+    if (site_cleaning(0)) {
+        toast("请等应用数据清理完成后再关机");
+        return 1;
+    }
     if (finishing)
         return 0;
     int waiting = 0;

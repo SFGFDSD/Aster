@@ -21,10 +21,14 @@ CARD = """<!doctype html><meta charset=utf-8><title>一张卡</title>
  let bridge=!!window.webkit?.messageHandlers?.board;
  let report={previous:state,page:'Red',neighborBlocked:blocked,board:bridge,db:'unavailable'};
  function write(){localStorage.setItem('card',report.page);localStorage.setItem('test',JSON.stringify(report));document.getElementById('output').textContent=JSON.stringify(report)}
- write();
+ // The observation is not a successful write until the transaction completes.
+ function fail(e){report.db='error:'+e?.name;write()}
  try{let r=indexedDB.open('fixture',1);r.onupgradeneeded=()=>r.result.createObjectStore('cards');
- r.onsuccess=()=>{let t=r.result.transaction('cards','readwrite').objectStore('cards');let g=t.get(0);
- g.onsuccess=()=>{report.db=g.result?'prior':'new';t.put('first',0);write();};};}catch(e){}
+ r.onerror=()=>fail(r.error);
+ r.onsuccess=()=>{const db=r.result,tx=db.transaction('cards','readwrite'),store=tx.objectStore('cards'),g=store.get(0);
+ tx.onabort=()=>fail(tx.error);
+ tx.oncomplete=()=>{report.db=g.result===undefined?'new':g.result;report.committed=true;db.close();write()};
+ g.onsuccess=()=>store.put('first',0);};}catch(e){fail(e)}
 })();
 </script>"""
 INBOX = DOCS + b"Inbox/"
@@ -172,6 +176,10 @@ def state(s, no, label, previous):
     require(
         data["card"] == label and report["page"] == label and report["previous"] == previous,
         "unexpected storage inheritance",
+    )
+    require(
+        report.get("committed") is True and report["db"] == ("new" if previous == "-" else "first"),
+        "IndexedDB transaction missing or wrong prior value",
     )
     require(not report["board"] and report["neighborBlocked"], "single-page boundary")
 

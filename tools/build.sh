@@ -53,7 +53,7 @@ apps(){
     if [[ $group == webkit* ]]; then
       # The app exports physical keyboard lookup hooks to the dynamic GTK library.
       gcc -O2 -ffile-prefix-map="$ROOT"=/aster-src -ffile-prefix-map="$WORK"=/aster-build -ffile-prefix-map="${H:-$ROOT}"=/ -Wall -Wno-deprecated-declarations -Wno-misleading-indentation \
-          -Wl,--export-dynamic "${inc[@]}" $flags "$ROOT"/apps/{desktop,web,browser,library,draw,files,keyboard,display,preferences,notes,ime,archive,sites}.c \
+          -Wl,--export-dynamic "${inc[@]}" $flags "$ROOT"/apps/{desktop,web,browser,library,draw,files,keyboard,display,preferences,notes,ime,archive,sites,webstore}.c \
           "${ld[@]}" ${libs//-latk-1.0/-l:libatk-1.0.so.0} -lm -lz -lwebp -o "$WORK/aster"
     else
       gcc -O2 -Wall -fPIC -shared "${inc[@]}" $flags "$ROOT/apps/sound.c" \

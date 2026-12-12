@@ -61,6 +61,7 @@ void web_clear(int);
 void web_tab_release(Tab *);
 int valid_url(const char *s, int local);
 int same_origin(const char *, const char *);
+WebKitWebContext *site_context(int k);
 void site_data(Tab *t, int load);
 void site_tick(Tab *t);
 void site_uri(int k, char *path);

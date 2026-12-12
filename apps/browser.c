@@ -684,10 +684,11 @@ void web_act(int id, int a, int k) {
                           app >= 0
                               ? (popup_exception(t) >= 0 ? "撤销此应用的弹窗许可" : "允许此应用弹出窗口")
                               : (popup_exception(t) >= 0 ? "撤销此来源的弹窗例外" : "允许此来源弹出窗口"));
-                entry(W_CLEARDATA, 0, "清除此主机的临时站点数据…");
+                if (app < 0)
+                    entry(W_CLEARDATA, 0, "清除此主机的临时站点数据…");
             }
             if (app >= 0)
-                entry(W_APPDATA, 0, "管理应用存储快照…");
+                entry(W_APPDATA, 0, "管理应用数据…");
             break;
         case W_ABOUT:
             ask(id, CANCEL, 0, "来源和权限", "此环境没有启用进程沙箱。勿登录账号或输入敏感信息。", "知道了");
@@ -711,19 +712,14 @@ void web_act(int id, int a, int k) {
         case W_TOG: grant_popup(id); break;
         case W_APPDATA:
             if (app >= 0) {
-                char p[512], desc[240];
-                struct stat st;
-                site_uri(app, p);
-                if (k) {
+                if (!k)
+                    site_preview(app, id, 0);
+                else if (!hw.fs_health) {
+                    int number = sites[app].id;
                     site_discard(id);
-                    if (unlink(p) && errno != ENOENT)
-                        toast("清理失败");
-                    else
-                        toast(commit() ? "应用存储已清除" : "清理未提交");
-                    return;
-                }
-                FMT(desc, "已保存 %lu B / 256 KiB · 清除后将关闭该应用。", stat(p, &st) ? 0 : st.st_size);
-                ask(id, W_APPDATA, 1, "管理应用的 localStorage 快照", desc, "清除并关闭");
+                    site_purge(number, 0, 1);
+                } else
+                    toast("个人卷不可写 · 未清理");
             }
             break;
         default: library_act(id, a, k); break;

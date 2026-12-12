@@ -515,7 +515,7 @@ void paint_settings(Win *win) {
         ROW(8, "清除历史记录", "选择范围…", W_CLEAR, 0);
         ROW(9, "网页权限与弹窗例外", "查看和撤销…", S_PERM, 0);
     } else if (pg == 6) {
-        label("独立窗口 · 点击项目管理入口、名称与图标", x, y + 7, w, 13, 0, DIM, -1);
+        label("独立窗口 · 点击项目管理入口与数据，右侧为数据库与快照大小", x, y + 7, w, 13, 0, DIM, -1);
         int row = 0;
         for (int i = 0; i < APPCAP; i++)
             if (sites[i].enabled) {
@@ -526,11 +526,8 @@ void paint_settings(Win *win) {
                 icon(sites[i].glyph, x + 8, z + 9, 32);
                 label(sites[i].name, x + 54, z + 16, w - 258, 14, 1, INK, -1);
                 {
-                    char state[140], sb[48];
-                    struct stat st;
-                    FMT(state, CFG "/State-%d", sites[i].id);
-                    fmt_size(sb, sizeof sb, stat(state, &st) ? 0 : st.st_size);
-                    FMT(state, "%s  / 256 KiB", sb);
+                    char state[64];
+                    site_size(i, state, sizeof state);
                     label(state, x + w - 205, z + 16, 141, 12, 0, DIM, 1);
                 }
                 label(sites[i].uri, x + 54, z + 34, w - 122, 12, 0, DIM, -1);
@@ -728,7 +725,7 @@ void settings_mouse(int a, int k) {
             entry(SITE_EDIT, k, "编辑入口与授权…");
             if (sites[k].place & MANAGED)
                 entry(SITE_UPDATE, k, "从原作更新副本…");
-            entry(S_SNAP, k, "管理存储快照…");
+            entry(S_SNAP, k, "管理应用数据…");
             if (sites[k].place & APP_POPUP)
                 entry(S_DENY_POPUP, k, "撤销此应用的弹窗许可");
             return;
@@ -737,23 +734,14 @@ void settings_mouse(int a, int k) {
         case S_SNAP_OK: {
             if (k < 0 || k >= APPCAP || !sites[k].enabled)
                 return;
-            char p[256], msg[230];
-            FMT(p, CFG "/State-%d", sites[k].id);
-            struct stat st;
             if (web_app_running(k) >= 0) {
-                toast("请先关闭应用，或从该窗口管理存储");
+                toast("请先关闭应用，或从该窗口管理数据");
                 return;
             }
-            if (a == S_SNAP) {
-                if (stat(p, &st)) {
-                    toast(errno == ENOENT ? "这个应用还没有本地快照" : "无法读取应用数据");
-                    return;
-                }
-                FMT(msg, "%lu B · 仅清除此应用的 localStorage，不删除源文件。", (unsigned long)st.st_size);
-                ask(STATUS, S_SNAP_OK, k, sites[k].name, msg, "清除快照");
-                return;
-            }
-            toast(!unlink(p) && commit() ? "已清除该应用的快照" : "清理未能提交");
+            if (a == S_SNAP)
+                site_preview(k, -1, 0);
+            else
+                site_purge(sites[k].id, 0, 0);
             return;
         }
         case S_PERM:

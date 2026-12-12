@@ -377,6 +377,8 @@ static void fetched(GObject *o, GAsyncResult *r, void *data) {
 }
 void web_clear(int id) {
     Tab *t = view_for(id);
+    if (app_of(t) >= 0)
+        return; /* WEBSITE_DATA_ALL would include durable IndexedDB. */
     char *name = hostname(t);
     if (!name || !t || !t->view) {
         toast("不是可清除的在线主机");

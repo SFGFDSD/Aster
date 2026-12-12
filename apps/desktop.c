@@ -344,7 +344,7 @@ void close_win(int id) {
         down.a = 0;
         snap = dragging = 0;
     }
-    if (w->app >= 0) {
+    if (w->app >= 0 && sites[w->app].enabled) {
         sites[w->app].saved = (Box){w->x, w->y, w->w, w->h};
         site_save();
     }
@@ -987,7 +987,8 @@ void act(int id, int a, int k) {
         case EDIT_DLG:
             if (dlg.action == CANCEL || dlg.action == S_VOLUMEINFO || dlg.action == S_PERM_OK ||
                 dlg.action == F_DEFLINK || dlg.action == W_LOCAL || dlg.action == SITE_SWITCH ||
-                dlg.action == SITE_UPDATE_OK) {
+                dlg.action == SITE_UPDATE_OK || dlg.action == SITE_REMOVE || dlg.action == S_SNAP_OK ||
+                dlg.action == W_APPDATA) {
                 copy_text(ARG(k));
                 toast("已复制");
                 break;

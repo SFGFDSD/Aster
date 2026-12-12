@@ -221,8 +221,10 @@ static void serve(WebKitURISchemeRequest *req, void *ignored) {
         g_object_unref(f);
     g_free(p);
 }
-static WebKitWebContext *make_context(void) {
-    WebKitWebContext *c = webkit_web_context_new_ephemeral();
+static WebKitWebContext *make_context(int k) {
+    WebKitWebContext *c = k >= 0 ? site_context(k) : webkit_web_context_new_ephemeral();
+    if (!c)
+        return NULL;
     const char *langs[] = {"zh-CN", "zh", "en", NULL};
     webkit_web_context_set_preferred_languages(c, langs);
     webkit_web_context_set_cache_model(c, WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER);
@@ -235,11 +237,11 @@ static WebKitWebContext *make_context(void) {
 static WebKitWebContext *context_for(int id) {
     if (browser(id) && !windows[id].private) {
         if (!regular)
-            regular = make_context();
+            regular = make_context(-1);
         return regular;
     }
     if (!chrome[id].ctx)
-        chrome[id].ctx = make_context();
+        chrome[id].ctx = make_context(windows[id].app);
     return chrome[id].ctx;
 }
 void web_boot(void) {
@@ -1202,9 +1204,27 @@ int browser_window(int priv, const char *url) {
     return id;
 }
 void new_site_window(int i) {
+    /* Do not give the engine a near-full store that might not have space
+     * for even the first SQLite journal or Blob. Never substitute a new
+     * transient database in that case. This is admission, not a reservation. */
+    if (hw.fs_health) {
+        toast("个人卷只读 · 暂停打开网页应用，原数据保留");
+        return;
+    }
+    if (hw.fs_limit - hw.fs_entries < 8 || hw.fs_max - hw.fs_alloc < (1 << 20)) {
+        toast("应用存储需要余量 · 请先留出 1 MiB 和 8 个条目");
+        return;
+    }
     int id = newwin(WEB, i);
     if (id < 0)
         return;
+    /* Never fall back to the default profile when an application's
+     * private store cannot be opened. */
+    if (!context_for(id)) {
+        close_win(id);
+        toast("无法打开应用存储 · 请检查个人卷");
+        return;
+    }
     if (new_tab(id, sites[i].uri) < 0)
         close_win(id);
 }
