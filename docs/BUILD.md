@@ -1,107 +1,114 @@
-# Aster 0.8 · 从源码到可启动磁盘
+# 从源码到干净磁盘 · 0.9.0-dev.1
 
-**只想体验？** 使用单独发布的虚拟机包，解压后打开 `Aster.vbox`，不需要 Debian、编译器、Python 或 QEMU。此页是给开发者的。
+只用虚拟机不需要编译。构建目标是 **x86-64 客体**。在隔离的 Debian 13（trixie）amd64 构建机上从解压后的源码根目录运行。以下示例使用 Bash，除安装依赖外不要用 root。每次都建新的 `WORK`，绝不在个人 VM、源码、家目录或已用的临时树上覆盖生成。建议至少 4 GiB 可用内存、10 GiB 剩余空间，留存所有 UI 试盘需更多。目录名不要有空格。
 
-## 1. 宿主与依赖
-
-在隔离的 **Debian 13 trixie amd64** 构建机操作。建议预留 8 GiB 以上工作空间、至少 4 GiB 内存。构建仅支持本机 x86-64 GNU 工具链，不是交叉编译。命令均从源码根目录执行。使用 `bash`，不要以 root 身份运行构建；只有下面两条 apt 命令需要管理员权限。若从 ZIP 解压后丢失可执行位，用 `bash tools/build.sh` 即可。
+## 准备宿主
 
 ```bash
+set -euo pipefail
 sudo apt-get update
-xargs -r sudo apt-get install -y --no-install-recommends < tools/debian-build.txt
-# 检查主要接口与媒体编码器
-pkg-config --modversion webkit2gtk-4.1 gstreamer-base-1.0
-gcc --version | head -1
-nasm -v
-ffmpeg -hide_banner -encoders | grep -E 'libx264| aac '
-python3 -c 'import PIL, numpy, mako; print(PIL.__version__, numpy.__version__)'
+xargs -r sudo apt-get install -y --no-install-recommends <tools/debian-build.txt
+pkg-config --modversion webkit2gtk-4.1 gtk+-3.0 gstreamer-base-1.0
+nasm -v; gcc --version; qemu-system-x86_64 --version
+python3 -c 'import PIL,numpy; print(PIL.__version__,numpy.__version__)'
 ```
 
-`tools/debian-build.txt` 是工具、开发库、运行插件及测试工具的包名清单。需启用 Debian 主仓库和对应安全更新仓库。GTK3 必须带 Broadway 后端，WebKitGTK 为 **4.1 接口 / GTK3**（不要替换成 GTK4 的 6.0 接口）。GStreamer 的 good、bad、base 三组插件缺一不可。例如 `libgstopenh264.so`、`libgstfaad.so`、`libgstsubenc.so`、`libgstisomp4.so` 必须存在。Python 工具建议 3.11+；Meson 使用的 Python 也必须能导入 Mako。
+使用原生 GCC/binutils、NASM、Python ≥3.11、Pillow、NumPy 和 `qemu-img`。GTK3 必须有 Broadway 后端，WebKitGTK 为 GTK3 / 4.1 接口，并非 GTK4 的 6.0。测试受控 TLS 需要 `openssl`，部分测试要能访问本地临时端口。内核单独编译不需要 GTK。不要用 `python -O` 跑验收。
 
-本次使用 Debian 13 amd64 宿主和部分本地解包的 Debian 运行库及头文件，GCC 14.2.0、NASM 2.16.03、Python 3.13.18、Meson 1.7.2、FFmpeg 7.1.5、QEMU 10.0.13。上面是标准系统安装路径；本次已核对 49 个包名在对应 apt 索引中存在，未在第二台全新 Debian 机器逐条安装复跑。常规安装请不要设置本地实验用的 `H`、`L`、`LD_LIBRARY_PATH`、`PKG_CONFIG_PATH`。
+参考构建：Debian 13 amd64，GCC 14.2.0-19、GNU ld 2.44、NASM 2.16.03、Python 3.13.18、Pillow 13.0.0、NumPy 2.3.5、QEMU 10.0.13，GTK 3.24.49、WebKitGTK 2.54.3、GStreamer 1.26.2。实验室使用部分解包到单独前缀的头文件、链接库和工具；普通安装不设置 `H`、`L`、`LD_LIBRARY_PATH`、`PKG_CONFIG_PATH`。`debian-build.txt` 是包名清单，不是版本锁定文件；本次未在第二台新安装的机器上重装整套依赖。
 
-## 2. 构建
+## 路线 A · 本批实际使用的构建
+
+准备官方 **0.8** 发行压缩包，在另一目录完整解压，使用从未启动的 `Aster.vdi`。参照 [BASELINE.md](BASELINE.md) 验证来源。不要用正在使用或曾经保存资料的个人盘。旧盘只提供已固定哈希的只读应用运行库、字体、CA、Tide/Ridge 与 Orbit 等资源；不沿用旧内核、旧桌面程序或个人区，宿主不执行输入盘内的程序。
 
 ```bash
-# 使用新的、短的、不带空格的目录。不要把 WORK 指向源码或家目录。
-export WORK="$(mktemp -d /var/tmp/aster.XXXXXXXX)"
-export JOBS=2 MESA_JOBS=1
-bash tools/build.sh all 2>&1 | tee "$WORK/build.log"
-# 如果用了管道，请检查 bash 的退出状态，或先执行 set -o pipefail。
+set -euo pipefail
+export WORK="$(mktemp -d /var/tmp/aster09.XXXXXXXX)"
+export JOBS=2 SOURCE_DATE_EPOCH=1797033600
+export BASE08=/path/to/clean08/Aster.vdi
+sha256sum "$BASE08" > "$WORK/base.before"
+python3 tools/verify.py --clean --system docs/BASE08.id "$BASE08"
+bash tools/build.sh from08 2>&1 | tee "$WORK/build.log"
+sha256sum -c "$WORK/base.before"
 (cd "$WORK" && sha256sum -c SHA256SUMS)
-python3 tools/verify.py --clean --vm "$WORK/Aster.vbox" --system "$WORK/SYSTEM.id" "$WORK/Aster.vdi"
+python3 tools/verify.py --profile --vm "$WORK/Aster.vbox" --clean --system "$WORK/SYSTEM.id" "$WORK/Aster.vdi"
+python3 tools/catalog.py "$WORK/Aster.vdi" > "$WORK/contents.tsv"
+sha256sum "$WORK/kernel.bin" "$WORK/aster" "$WORK/aster.raw"
 ```
 
-`all` 按以下次序执行。也可将末尾 `all` 换成某一阶段，记得使用相同的 `WORK`。
+- `tools/base_runtime.py` 先对旧版前 601,448 个逻辑扇区做固定 SHA-256 比较，只提取系统区到新树。`Makefile` 生成 `kernel.elf`、`kernel.bin`，用 `-fmacro-prefix-map` 消除 lwIP 断言中的绝对 WORK 路径。`apps` 重编桌面、WebKit 接口和 GStreamer 声卡接收器。`skies.py` 计算程序壁纸，更新桌面文件、预览和字表。所有图像来自本地绘制代码或基线的已有资源。
+- `tools/disk.py` 用自研 `kernel/boot.asm`、新内核、只读运行时与空的个人区构造 `aster.raw`。`qemu-img` 转动态 VDI，逐逻辑扇区 compare 和容器检查，`tools/vm.py` 生成相对路径 XML。`verify.py` 独立核验。`WORK` 下的 `Aster.vdi` 和 `Aster.vbox` 是一组。不要直接启动它们，先复制整组。
+- 参考哈希：内核 `e60ab19a1b4985e2642aa3ea2e175dc4150091988770ba8ab428e38710d2f476`，桌面 `74fe77d8f692b6b28b827c1e133c436e8c6620436fc00a6a9866c7d767d374f2`，raw `e74a3058449190842ab28b15b092759724e58f03936ee6e127892eeef4848d7f`。`SOURCE_DATE_EPOCH` 固定系统项时间而不改 RTC。
+- 相同逻辑盘也会因新生成的 VDI UUID、机器标识和 MAC 令 `.vdi/.vbox` **整文件**哈希不同。不要手动抄 UUID。自建盘配套使用自己的 `SYSTEM.id`、`SHA256SUMS`。要比较参考内容可以执行 `cmp docs/CONTENTS.tsv "$WORK/contents.tsv"` 和 `cmp docs/SYSTEM.id "$WORK/SYSTEM.id"`，不同编译环境并不保证字节复现。
 
-| 阶段 | 动作和产物 |
-| --- | --- |
-| `kernel` | 核对并解开随附 lwIP 源码，用 Makefile、NASM、GCC、ld 生成 `kernel.elf`、`kernel.bin`。不需要 WebKit 或 Mesa。BIOS 两阶段引导器要等镜像尺寸已知才汇编。 |
-| `mesa` | 取得 Mesa 22.3.6 源码并核对哈希。仅编译软件渲染所需子集，禁用 LLVM、Vulkan、GLX 和平台窗口系统；安装在 `WORK/soft`，不修改宿主的显卡库。已有对应的 `soft/usr/lib/x86_64-linux-gnu/dri/swrast_dri.so` 会复用。 |
-| `apps` | 本地桌面、浏览器、显示控制端、键盘映射和文件管理器编为 `aster`，声卡插件为 `libgstastersink.so`。这两个文件通过 Aster 原生系统调用与内核交互，不应在宿主当桌面程序运行。 |
-| `media` | 由 Python、NumPy、Pillow 生成壁纸、动画帧与立体声配乐；FFmpeg 编码本地 16 秒 Orbit，未取得网络视频。 |
-| `stage` | 构造独立的 `WORK/root` 应用树。`runtime.py` 从可信的构建机库经 `ldd` 收集动态依赖，另放入 WebKit 辅助进程、插件、字体、MIME 数据、时区和证书；`runtime.tsv` 是这次构建的来源路径记录。重跑会替换先前的暂存树。 |
-| `image` | `disk.py` 汇编引导器并创建 `aster.raw`，用 `qemu-img` 转 VDI，逐扇区 compare，产生含匹配磁盘 UUID 的 `.vbox`。执行结构、空白文档区、固定区域 SHA-256 和 `qemu-img check` 检查。 |
-
-只测试内核时，依赖可缩减为 GNU 编译/链接工具、Linux 用户态接口头、NASM、tar、xz、Python 3 和 QEMU x86 系统仿真器（含 SeaBIOS）：
+## 路线 B · 自行组装运行库，不依赖 0.8 盘
 
 ```bash
-export WORK="$(mktemp -d /var/tmp/aster-kernel.XXXXXXXX)"
-bash tools/build.sh kernel
+export WORK="$(mktemp -d /var/tmp/aster09all.XXXXXXXX)"
+export JOBS=2 MESA_JOBS=1 SOURCE_DATE_EPOCH=1797033600
+ffmpeg -hide_banner -encoders | grep -E 'libx264| aac '
+python3 -c 'import mako, numpy, PIL'
+bash tools/build.sh all 2>&1 | tee "$WORK/build.log"
+```
+
+`all` 依次执行 kernel、mesa、apps、media、stage、image。需要联网下载固定 SHA-256 的 Mesa 22.3.6 源包或预先放在该 WORK，编译 softpipe，无虚拟 3D 加速。lwIP 2.2.1+dfsg1 在源码包内另校验。`tools/runtime.py` 仅对可信的宿主开发包使用 `ldd`，挑选 WebKit 辅助进程、动态库、GStreamer 插件、字体、时区及 Debian Mozilla 证书，不把宿主内核或发行版根文件系统作为客户机。检查 `libgstopenh264.so`、`libgstfaad.so` 等确实来自对应软件包。**本次验证的是路线 A，未完整复测路线 B**；宿主升级可能令运行库依赖和许可索引过期。分发前必须更新台账并重新验盘。
+
+## 定位源码与替换组件
+
+| 文件 | 入口 |
+|---|---|
+| `kernel/boot.asm`、`kernel/devices.c`、`kernel/net.c` | BIOS 引导，VBE/PS2/IDE/AC97，E1000 与 lwIP 适配 |
+| `kernel/fs.c`、`kernel/io.c`、`kernel/locks.c`、`kernel/abi.c`、`api.h` | PrismFS、描述符、锁、系统调用和原生桌面 ABI |
+| `apps/desktop.c`、`draw.c`、`preferences.c`、`ime.c` | 合成、焦点、任务栏、设置、日历和中文输入 |
+| `apps/files.c`、`archive.c`、`notes.c` | 原生文件工作台、按项 ZIP/复制、编辑器与照片 |
+| `apps/web.c`、`browser.c`、`library.c`、`sites.c` | 引擎生命周期、本地目录授权、浏览器界面、记录与下载、应用身份和快照 |
+| `tools/{disk,vm,prism,verify,transfer}.py` | 建盘、校验、两代格式与离线交换 |
+
+在另一个源码副本中 `bash tools/icons.sh` 可从实际绘制路径再生成 42 份 SVG，客体用同源 Cairo 几何而非网络图标。`tools/wallpaper.py`、`tools/skies.py` 与 `tools/orbit.py` 分别生成本机背景、五款景观和时码影片。`python3 tools/pinyin_table.py /path/to/Unihan.zip` 会重写 `artwork/pinyin.tsv`；仅使用 [许可说明](../third-party/README.md) 对应版本，运行后检查差异。
+
+替换动态库：在独立构建机安装修改后的开发包与运行包，保持 WebKitGTK、JavaScriptCore 与 Web/Network 进程匹配。需改变运行库时选路线 B，重新构建辅助程序和桌面；查看 `WORK/root` 内的库、插件和 ELF 依赖，更新 `third-party/`。可另行链接、调试和按组件条款替换；不对自建盘施加签名锁定。不要反复 `stage` 已保存资料的目录。`tools/provenance.py --disk ...` 专为检查本批固定台账，不会自动为不同版本背书。
+
+## 复测顺序
+
+每个测试都要用全新输出目录，完成后先读日志再看截图。`WORK` 既指构建目录也给故障测试提供目标对象，不能只拿一份旧内核凑。建议串行运行，临时路径尽量短（Unix monitor 套接字有路径长度限制）。
+
+```bash
+export TMPDIR="$WORK"
+I="$WORK/Aster.vdi"; T="$WORK/qa"; mkdir "$T"
 python3 tests/prism.py "$WORK/kernel.bin"
+python3 tests/faults.py "$WORK"
+python3 tests/pressure.py "$WORK/kernel.bin"
+python3 tests/tones.py "$WORK/kernel.bin" "$T/tones"
+python3 tests/migration.py "$I"
+python3 tests/desktop.py "$I" "$T/desktop" --media
+python3 tools/analyse.py --log "$T/desktop/write/serial.log" --wav "$T/desktop/write/orbit.wav"
+python3 tools/orbit_qemu.py "$I" "$T/desktop/write/orbit.wav"  # 仅限参考 Orbit 片
+python3 tests/journey.py "$I" "$T/journey"
+python3 tests/usage.py "$T/journey/work/test.vdi"
+python3 tests/churn.py "$T/journey/work/test.vdi" "$T/churn"
+for suite in workbench workspace conflicts titles retention guard limit_ui recovery_ui draft upgrade replica appstate variants focus latency; do
+  python3 tests/"$suite".py "$I" "$T/$suite"
+done
+python3 tests/receipts.py "$T/workspace" --edited "$T/journey"
+# 临时自签 TLS 与 HTTP 合成站：确保 127.0.0.1 的 8765、8766、8767、8768 空闲
+for suite in downloads continuity identity reserve tabs; do
+  python3 tests/"$suite".py "$I" "$T/$suite"
+done
+# 同一段 Orbit 的双流 MSE。实际输出包括播放结果和独立的严格音频对照。
+python3 tests/media_source.py "$I" "$T/dual" --pace 1.12
+python3 tools/analyse.py --log "$T/dual/serial.log" --wav "$T/dual/orbit.wav"
+python3 tools/orbit_qemu.py "$I" "$T/dual/orbit.wav"
 ```
 
-这里读取宿主系统头来取得 ELF、系统调用号和数据结构，内核使用 `-ffreestanding`，不链接 Linux 内核或宿主 libc。lwIP 在内核中静态编译，授权声明见 `third-party/lwIP-COPYING.txt`。
+这些测试在 QEMU 的一次性盘副本上注入 PS/2 和读屏，使用 1280×800、默认主题和输入速度；网页初始化过慢可使用脚本 `--pace` 选项，不能删除断言来换取通过。`draft.py` 有一台故意终止的模拟器。`faults.py` 使用单独链接的错误注入内核，冷读换回正式内核。`python3 tests/rollback.py "$BASE08" "$T/old-pair" --create` 可在 0.8 **空盘副本**内通过 PS/2 新建两份测试文档。`python3 tests/upgrade.py "$I" "$T/upgrade-real" --old "$T/old-pair/test.vdi"` 测迁移；`python3 tests/rollback.py "$T/old-pair/test.vdi" "$T/back08"` 回到旧盘另一副本上核查。`upgrade.py --old` 只接受实验室专门准备的两篇便笺样盘，不是迁移入口。`tests/export.py` 仅用两代有效的 0.8 v1 测试盘。
 
-### 外部源码与版本
+`guard` 首先制造满条目副本，测试仅对演练中的新文档显式放弃未保存内容，不能换成私人盘。`recovery_ui` 在程序自己刚创建的双代试盘上破坏头校验。`latency` 的耗时包括 PS/2、虚拟机、截屏或日志轮询，不是 `fsync` 的内核剖析时间。`media_source` 从盘内样片临时分轨封装，不向外下载。`orbit_qemu` 对齐失败时请记录实际偏差，不能通过挑换片段或每秒重新对齐来宣布通过。
 
-* lwIP 2.2.1：`third-party/lwip_2.2.1+dfsg1.orig.tar.xz`，SHA-256 `83729c274c499d3348e9fbbe043a3113f3fa8953e7efddc7c21c7fcbb1f2b7b1`。
-* Mesa 22.3.6：`https://deb.debian.org/debian/pool/main/m/mesa/mesa_22.3.6.orig.tar.gz`，SHA-256 `737cb8e5d380ce1a0ad01fb8b74db7f27303435c353e753d2302e8cf3927bad2`。可预放到 `WORK/mesa_22.3.6.orig.tar.gz`。正式盘复用了先前由同一源码和配置生成的 `soft` 子树。
-* `third-party/packages.tsv` 列出这次盘的组件、二进制版本、源包、源版本和源码索引。`third-party/files.tsv` 为文件到组件的映射。WebKitGTK 和 JavaScriptCore 同为 `2.54.3-1~deb13u1`，GTK 为 `3.24.49-3`，GStreamer 为 `1.26.2` 系列。**不是从头编译 WebKit，也不是自编 H.264 / AAC 解码器**。先前 2.52.6 曾在无 AVX 仿真中出现 SIGILL，不建议降回该版本。
-* 有匹配的 `deb-src` 索引时，可在单独目录执行 `apt-get source 'webkit2gtk=2.54.3-1~deb13u1'` 等命令取得对应源包。仓库滚动后，按表中的源版本和快照索引找回匹配版本。不要混用不同发行版的 WebKit 辅助进程和核心库，或关闭签名验证。
-* `xz -dc third-party/NOTICES.txt.xz` 可查看本次运行库的声明和公共许可文本，盘中是 `/system/ThirdParty.txt`。源码包包含本项目源码和 lwIP，不包含所有 Debian 源包或 Mesa 压缩包。若重新发布二进制，按实际构建重新核对许可证、对应源码的提供义务以及所在地区的编解码授权；版本表和网址不能替代这些义务。
+可选外站 `python3 tests/network.py "$I" "$T/network" --online`，需明确接受访问第三方网络的影响；默认不点击。`--play` 尝试一次带元数据和画面检查的正常播放键，不跳转时码。片长只匹配记录过的 219.166、219.196 或 220.000 秒，移动鼠标前后及画面不符合就不点；默认继续录 42 秒，可加 `--observe 120`。保留结果在自己机器，**不要发布第三方帧、录音、网址参数或用过的盘**。`tools/check_orbit.py` 针对旧的 48 kHz DMA 取样格式，不拿它替代 QEMU 的 44.1 kHz WAV 统计。
 
-### 更换组件或调试
 
-对应用改动：`bash tools/build.sh apps` → `bash tools/build.sh stage`。只改 HTML 时重跑 `stage` 即可。替换 GTK/WebKit 或其他动态库时，安装 ABI 兼容的构建和头文件，再编译并暂存；需要手工替换时，在 `stage` 之后、`image` 之前向新暂存树提供同名 SONAME 文件，并更新新增依赖、许可和辅助进程。系统没有签名锁定，用户可重链接、替换或为调试自己的库改动进行逆向分析。不要删除 `--export-dynamic`，键盘映射通过这两个导出函数连接 GTK3。内核要跟踪系统调用时，用新的 `WORK` 运行 `TRACE=1 bash tools/build.sh kernel`，避免复用旧的增量对象。
+## 核对交付包
 
-**重新生成盘时不要覆盖用过的文件**。`image` 阶段会拒绝已有的 `aster.raw`、`Aster.vdi` 或 `Aster.vbox`。换工作目录或先整体移走并备份磁盘、配置、哈希、快照和用户数据。只在自己的临时副本上实验。重建会生成新 UUID，工具链、文件时间、字体、证书和库版本也可能不同；这里提供的是操作步骤与本次哈希，不承诺逐字节可复现。分发盘的 `docs/SYSTEM.id` 不适用于自建盘，请使用新生成的 `WORK/SYSTEM.id`。
+生成脱敏的数值记录：`python3 tests/evidence.py summary "$T/desktop/write" "$T/desktop.json"`。它只处理一台 `driver.py` 的运行目录，不会收集图像或录音；含媒体时另保留播放测试的检查日志。外站绝不打包图片、WAV、网络日志或磁盘。
 
-### 为什么换了构建目录后内核哈希不同？
-
-lwIP 的断言把 `__FILE__` 写进只读区，路径长度不同会影响指令中的地址。分发前从项目 ZIP 的另一目录重编，默认结果因此不同。要在**相同的工具链**上比较本次 `kernel.bin`，可在已经跑过 `kernel` 阶段的临时构建目录，用 GCC 仅映射诊断字符串前缀，并强制重新编译：
-
-```bash
-make -B --no-print-directory WORK="$WORK" CC="gcc -fmacro-prefix-map=$WORK=/var/tmp/neb/r8" -j1 kernel
-sha256sum "$WORK/kernel.bin"
-# 这次的结果：fb7c71998e088a56700a67199247b8a26433cc6d66a48afea18b30e4eae8898e
-```
-
-右边的 `/var/tmp/neb/r8` 是本次原始断言字符串的前缀，**不需要也不应在本机创建该目录**。`WORK` 应当用真实的绝对路径。上面仅用于比较，不是正常运行所需的参数。另用 `objcopy -O binary -j .text` 对比过两次编译的桌面和音频插件代码段；调试信息及整文件不一定相同。实测见证据包 `release/recompile.log`。不以此保证换工具链后的产物哈希。
-
-## 3. 复测
-
-`tests/desktop.py` 用 QEMU TCG 的虚拟 PS/2 键盘和鼠标操作干净 VDI 的**临时副本**。默认无网卡，无桌面显示要求。第二个参数必须是新目录，准备约 500 MiB 临时磁盘空间；`/tmp` 较小时可把 `TMPDIR` 指向磁盘上的工作目录。`--media` 额外测试本地解码、音频输出及播放结束。
-
-```bash
-TMPDIR="$WORK" python3 tests/desktop.py "$WORK/Aster.vdi" "$WORK/qa" --media
-python3 tools/analyse.py --log "$WORK/qa/write.log" --wav "$WORK/qa/orbit.wav"
-```
-
-另有独立的命令行导出测试。用测试虚拟机保存两次非空便笺，在两次提示保存成功后正常关机，取其独立测试磁盘（无快照）。在源码根目录执行 `TMPDIR="$WORK" python3 tests/export.py /path/to/UsedTest.vdi`。脚本要求两个有效的 v1 提交区，自动复制磁盘到临时目录，检查编号文件、内容与 SHA-256、拒绝覆盖、回退及双区损坏，最后复核输入哈希。**不要使用有个人数据的盘**。分发的清洁盘上没有已提交的文档，不能直接运行此项。
-
-手动比较网络和浏览器时，使用**副本**，在有图形桌面的宿主执行（需有 QEMU 图形模块，例如 Debian 的 `qemu-system-gui`）：
-
-```bash
-mkdir "$WORK/manual"
-cp "$WORK/Aster.vdi" "$WORK/manual/Test.vdi"
-cd "$WORK/manual"
-qemu-system-x86_64 -machine pc,accel=tcg -cpu Nehalem,+rdrand -smp 1 -m 2048 \
-  -vga std -drive file=Test.vdi,format=vdi,if=ide,index=0 \
-  -netdev user,id=n0 -device e1000,netdev=n0,romfile= \
-  -audiodev wav,id=snd,path=capture.wav -device AC97,audiodev=snd \
-  -serial file:COM1.log -rtc base=utc -boot c
-```
-
-此例的输出写到 WAV，**不直接播放到扬声器**。按 F9 打开采样、F4 试片或 F8 打开原站，正常关机后再分析。`-audiodev wav` 的 `ac97.pi` 和 `ac97.mc` 提示来自未提供的录音输入，不代表输出通过或失败。音频与网络应分轮记录。复用文件名会覆盖日志，请每次换目录。不要在公网暴露 QEMU monitor 或转发任何端口。
+附件生成顺序、从 0.8 合成原版 0.9、解压和 `tests/handbook.py` 复测见 [DELIVERY.md](DELIVERY.md)。检查录音可用 `python3 tools/orbit_qemu.py /path/to/Aster.vdi /path/to/orbit.flac`（读取 FLAC 另装 `python3-soundfile`）。这是基于盘内指定片源的一次全段比较，不能拿任意影片替换参考；自建片可能不同。`tests/tones.py` 使用相同内核但**另一块最小裸盘**。验证源档另需 `sqv` 与可信 Debian 密钥环，见 [第三方说明](../third-party/README.md)。

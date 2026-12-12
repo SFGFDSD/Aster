@@ -1,92 +1,58 @@
-# VirtualBox 7.2.22 · 从登记到关机
+# VirtualBox 7.x · 安装核对和主机验收单
 
-**普通用户直接用 [START.txt](START.txt) 即可。** 不要把实验室的 IEM、Null 后端或 5% 虚拟时钟设置用于日常试用。下文的归档文件名相对于证据包的 `Evidence/release/`。
+**本版缺少带 VT-x/AMD-V 的普通主机实际运行及扬声器听音验证。** 这份表是留给试用者的复测方法。XML 检查和管理器能登记，只说明控制面可以接受配置；不等于该配置已实际运行。也不要把实验室的 IEM、Null 音频或旧版降速时钟设置照搬到个人电脑上。
 
-## 在自己的电脑上复测默认配置
+## 用一台新的、可回退的 VM
 
-1. 用 x86-64 电脑和已启用的硬件虚拟化。先完整解压；尚未登记时，可在 `Aster` 目录运行 `sha256sum -c SHA256SUMS`。如果之前已经保存过文档，先把原来的虚拟机完整备份，**不要用新盘覆盖旧盘**。
-2. 添加 `Aster.vbox`，保留包内 CPU、显示和声卡配置。先断开虚拟网线，调低宿主音量。启动后按 `F6` 确认显示声卡且音量非零，再按 `F4`，等短片首帧出来后点中央播放。
-3. 看三件事：用宿主秒表量从点播放到结束的时间；看**画面左下角的片内时码**是否跟着播放条变化；听左右声道的配乐，点一次“静音”再恢复。只看进度条或系统的 PCM 计数，不足以确认声画正常。没有声音时检查 VirtualBox 的“启用音频输出”、宿主音量混合器和默认输出设备。
-4. 用 `F3` 写一条测试便笺，`Ctrl+S` 保存，从电源菜单正常关机。再启动用 `F2` 检查。若需要联网，关机后接回 NAT 网线，再开机用 `F6` 看地址，用 `F1` 访问 `https://example.org/`。`F8` 的站点测试另做一轮，先观察是否能自然连续播放，再记录任何手动暂停或拖动。不要登录、授权或输入敏感信息。
-5. 需要诊断时，可在**关机状态**把串口 1 的模式从“断开”改为“原始文件”，选择一个新的可写文件路径。开机后在播放前按一次 `F9`，正常关机后再用源码中的 `python3 tools/analyse.py --log /path/to/COM1.log` 查看。文件可能包含网址和文件名，分享前请检查并去除隐私信息。
+1. 确认是 x86-64 主机，VT-x/AMD-V 已启用，VirtualBox 7.x 的驱动和当前宿主内核匹配。完整解压 VM 包。保留一份只读基准。另复制到可写目录，只登记副本。在解压出的 `Aster` 目录运行 `sha256sum -c SHA256SUMS`，有 Python 时运行 `python3 tools/verify.py --profile --clean --vm Aster.vbox --system SYSTEM.id Aster.vdi`。
+2. 打开 VirtualBox 管理器 → 添加（不是导入 OVA）→ `Aster.vbox`。不要附加第二个系统盘，不要把 Aster.vdi 当新虚拟机的从盘。首次可断开虚拟网线；这次记为离线变体。默认试验另用一份干净副本，接上 NAT，保持正常时钟和默认执行引擎。
+3. 第一次按键前先点入客体。宿主键默认右 Ctrl，宿主可能抢 F 键，请检查笔记本 Fn 状态。没有 Guest Additions，共享剪贴板、宿主拖拽、无缝模式与动态分辨率均非目标。选择缩放显示不能改变客体 VBE 模式。
+4. 想查实际登记值，可在宿主终端执行 `VBoxManage --version`、`VBoxManage list vms`、`VBoxManage showvminfo "实际机器名"`、`VBoxManage showmediuminfo disk "/完整路径/Aster.vdi"`。保存结果前删去用户名和宿主路径。只读核查，不要为追求“通过”降低内存或放慢虚拟时钟。
 
-## 本次实测范围
+| 项目 | 默认验收要求 |
+|---|---|
+| 启动 | Other 64-bit、BIOS（非 EFI）、IO APIC、硬盘第一、1 vCPU、2048 MiB |
+| 控制器 | PIIX4 IDE port 0、device 0、唯一的 Aster.vdi，非 SATA/NVMe/SCSI |
+| 显示与输入 | VBoxVGA、32 MiB 显存、3D 关闭、`CustomVideoMode1 = 1280x800x32`、PS/2 键盘和鼠标 |
+| 网络 | Intel PRO/1000 MT Desktop (82540EM)，NAT，无端口映射；不使用桥接或共享文件夹 |
+| 音频 | ICH AC97 / STAC9700、驱动 Default、只开输出、正常扬声器和音量；不使用 Null |
+| 时钟与隔离 | 硬件 UTC，时钟速度 100%；不直通 USB、主机裸设备或宿主剪贴板 |
 
-本次测试环境无法使用 VT-x/AMD-V、`/dev/vboxdrv` 或物理声卡。验证分成三个问题：解压后的配置能否被 VirtualBox 识别？系统盘能否在 VirtualBox 设备模型上启动、解码本地片并给声卡提供正确音频？同一内核能否通过 VirtualBox 的 ALSA 后端把两个声道传到宿主？三项分别验证，不把独立测试拼成一场实时播放。
+### 常见问题
 
-## 1. 分发包的实际登记
+- **UUID 已存在**：相同文件的副本仍是同一介质。先确认哪台是原机、哪台是试验机；只移除不再使用的试验机的**登记**，不要选择删除文件。如果要同时保留多台可用机，请在管理器中做独立完整克隆，或用交换工具的正式输出。不能只改 XML、只改文件名或删旧盘。
+- **虚拟化不可用 / 驱动未加载**：停止测试，先按宿主与 VirtualBox 官方文档解决硬件和驱动问题。镜像不能替代虚拟化支持。此版未承诺 ARM 主机。
+- **黑屏或找不到盘**：检查 .vbox 与 .vdi 在同一目录、非压缩包路径、磁盘正确连接、BIOS 及 VBoxVGA 自定义模式。检查是否误用了 VirtualBox 自动推荐的不同控制器。不要初始化或修复未知卷。
+- **输入被宿主占用**：释放宿主键后再次点入；Ctrl+空格若被宿主截获，可点任务栏语言标记或 F6 → 文件与输入。
+- **网络无地址**：确认虚拟线、网卡类型和 NAT，F6 → 时间与设备查看地址与收发计数。证书报错时先查时钟、来源和连接，不绕过验证。
+- **看得到计时却听不见**：检查声音输出开关、宿主混音器、客体音量和标签静音。先用 F4 断网对照。日志中的 PCM 计数不代表宿主确实有声音。
 
-* 在另一目录解压 **`Aster-0.8-VirtualBox.7z`**。12 个文件，核验 `SHA256SUMS` 和 `Extras.sha256`。使用随包的 `tools/verify.py` 验证默认配置、VDI、固定区和文档空白状态，重新生成的 `CONTENTS.tsv` 完全匹配，再用 `qemu-img` 检查、比较。见 `archive-check.log`。
-* 测试虚拟机正常关机并注销后，用 VirtualBox **7.2.22 r175245** 的 `VBoxManage registervm` 登记解压出来的 `Aster.vbox`。`showvminfo` 正确解析同一目录下的 VDI，`showmediuminfo disk` 识别为 326 MiB 的独立动态 VDI，随后只注销，不删除文件。见 `vbox/registered-from-archive.txt`、`vbox/medium-from-archive.txt`。不需要导入 OVA。
-* 默认配置：1 CPU、2048 MiB、BIOS、I/O APIC、UTC、PIIX4 IDE 主通道主盘、VBoxVGA 32 MiB、3D 关、PS/2 键鼠、Intel 82540EM NAT、ICH AC97 / STAC9700，宿主音频后端 **Default**，输出开、输入关。没有调试路径和强制软件执行。仅验证了解压后的登记和介质引用；**没有在 VT-x / AMD-V 下用这组默认值启动**。
+## 记录模板 · 请勿事先填“通过”
 
-## 2. 同一系统盘的启动与 Orbit
+把以下内容另存为记录，注明截图来自哪一次启动。F9 开启诊断。若要记录串口，可另做副本，将 COM1 连接到宿主**新的文件**；不要把该绝对路径放入分发包。原站图片和含网址、输入或账户内容的日志请不要公开。
 
-用另一份启动前 VDI 哈希相同的副本。宿主为 x86-64 Linux，在用户态目录装载 Oracle VirtualBox 的程序、设备模块和 C API。通过 SDK 前端启动，运行时使用路径映射和 VirtualBox 自带的 IEM Recompiler，不是用 QEMU 生成 VirtualBox 的截图。受宿主限制，测试副本内存改为 **992 MiB**，COM1 接文件，声卡后端设为 **Null**，开启 AC97 控制器和音频驱动的调试记录。对照 `vbox/as-built.txt` 与 `vbox/iem.txt`。
-
-### 真实操作顺序
-
-1. BIOS 从硬盘启动。串口读到 `Prism 291 system objects`、IDE 主盘、1280 × 800 VBE、PS/2、AC97、E1000、DHCP 地址 `10.0.2.15`、FXSAVE、ring 3 `/system/aster`，再到 `desktop ready`。`vbox/desktop0.png` 是这一轮的桌面。DHCP 交换不等于浏览器已经访问互联网。
-2. 发出 `F9`、`F4` 键，WebKitGTK 2.54.3 创建网络和页面子进程。`vbox/webkit1.png` 只有窗口和空白页，不算媒体播放。IEM 极慢，**在载入页面期间**通过调试 API 将虚拟时钟从 100% 调至 **5%**，直到录完才改回。`vbox/probe.log`、`vbox/VBox-extract.log` 保留设置和恢复记录。宿主时钟还出现过一次长跳变，不能直接用开关机 UTC 相减计算启动性能。
-3. `vbox/webkit4.png` 显示放映室控件；`vbox/film-ready.png` 显示短片首帧。确认 `ready=4` 后，从 VirtualBox 的 PS/2 鼠标接口向 (640,400) 发按下与松开。没有用 JS 设置媒体时间，也没有从宿主给虚拟声卡注入配乐。播放进度由 0 到 16 秒，最后 `paused=true`、`error=0`。完成后恢复正常时钟，点右上角电源，再按回车。`vbox/menu2.png` 是确认框，`VBox-extract.log` 记有 **ACPI S5 → PoweredOff**。关机后的 `vbox/after-IEM.txt` 表明固定区未变，文档区仍为空；用过的 VDI 容器自身哈希已经不同。
-
-| 客体诊断时间 ms | 最近一次媒体时间 s | 引擎报告总帧 / 丢帧 | 截图 | 片内烧录标记（秒 + 帧） |
-| ---: | ---: | --- | --- | --- |
-| 956222 | 0 | 0 / 0 | `film-ready.png` | 00 + 00 |
-| 959292 | 2.49 | 2 / 3 | `film-01.png` | 00 + 01 |
-| 962706 | 5.74 | 4 / 4 | `film-02.png` | 04 + 02 |
-| 965704 | 8.71 | 6 / 4 | `film-03.png` | 06 + 09 |
-| 968567 | 11.37 | 6 / 4 | `film-04.png` | 06 + 09 |
-| 971718 | 13.67 | 7 / 4 | `film-05.png` | 08 + 06 |
-| 974520 | 16.00 | 7 / 4 | `film-06.png` | 08 + 06 |
-| 977508 | 16.00，暂停 | 7 / 4 | `film-07.png` | 12 + 05 |
-
-`vbox/COM1.log` 是完整客体串口日志，`vbox/events.txt` 是观察器读取诊断并完成截图时的宿主时间（启动时重读了前两行媒体记录）。从发出鼠标点击到观察到结束，宿主记录跨约 7 分 6 秒。两者不是逐帧同步采集。`media-review.txt` 中的最相似帧编号来自逐一比较盘内视频的 288 个源帧，与图中的烧录时码一致。`vbox/rectangles.csv` 取 `[400,880) × [271,541)` 的 480 × 270 图像区。第 3、4 张及第 5、6 张区内字节分别相同。引擎早期甚至有丢帧数大于总帧数的报告，不能据此算准确帧率。**有实际画面变化，但显示严重滞后，不能称为流畅播放**。本轮没有在 VirtualBox 访问或播放 B 站。联网声画记录见 [QEMU 测试](TESTS.md)。
-
-### 声卡一侧拿到了什么
-
-* 客体累计提交 766,976 个双声道 PCM 帧。`vbox/VBox-extract.log` 中控制器 `Stream1` 为 48,000 Hz、每帧 4 字节、`offRead = 3067904 bytes`，与客体计数一致。VirtualBox 的 DMA 和设备流两份原始调试文件逐字节相同，保存在 `vbox/raw/`，文件名末尾附 `.bin`，见 `streams.txt`。
-* 原始调试文件的 RIFF、data 长度字段是 0，两项正确的长度值被附加在尾部，不能直接用普通播放器读。`tools/check_orbit.py` 验证格式、两个尾部长度、实际字节数，只取 68 字节头与 8 字节长度尾之间的原始 PCM。**`vbox/Orbit-AC97.wav` 只重封装了容器，音频字节未改**，48 kHz S16LE 立体声，15.978667 秒。PCM SHA-256 为 `8bb4d7f853b9706654ab821a30e549a2f07cb134cdf35f1536f49a226776cc0e`。
-* 以合格的分发盘为输入，另用 FFmpeg 解码盘内原片作参照。取一秒左声道找一个固定偏移（参照比采集多出开头 1024 帧），对整段 766,976 帧做归一化点积。左 0.999999986，右 0.999999985，拟合增益分别为 0.749924 和 0.749923，与系统音量 75% 一致。见 `vbox/compare.txt`。没有对设备音频分段对齐、调速、变调或以参考音轨替代采集。
-* 这证明了**播放时 VirtualBox 的虚拟 AC97 控制器取得了正确配乐**。Null 不是出声的后端；本轮的 `DrvAudioPlay` 文件仅有 68 字节的头，关闭时被移除，见 `vbox/probe.log`。不能从控制器采集推断音频流实时连续、到达了宿主实体扬声器，或与画面同步。
-
-从源码目录复核。设置两个路径指向**未启动的独立盘**和解压后的目录。需要 Python 3.11+、NumPy、FFmpeg。省略 `--save-wav` 时不输出文件。
-
-```bash
-DISK=/path/to/Aster/Aster.vdi
-E=/path/to/Evidence/release
-python3 tools/verify.py "$DISK" --clean --system docs/SYSTEM.id
-python3 tools/check_orbit.py "$DISK" "$E/vbox/raw/ac97DMAReadSD1-0.wav.bin" --save-wav Checked.wav
-cmp Checked.wav "$E/vbox/Orbit-AC97.wav"
-python3 tools/analyse.py --log "$E/vbox/COM1.log" --wav Checked.wav
+```text
+日期和当地时区：                         宿主 OS / CPU：
+VirtualBox 版本 / 执行引擎：               VM 包 SHA-256：
+清洁检查 / 固定区指纹：                    主机音频后端：
+与默认配置的差异：                         第一次可操作桌面（宿主秒表）：
+断线三启（启动、键鼠、F2、F6、关机）：
+默认 NAT：DHCP、受控网站、错误证书、断线/再接：
+A/B/C 目录往返、网页应用、清理后的原作、偏好：
+F4 本机片：0/4/8/12/16 秒的片内时码、宿主秒表、画面变化、停顿、实听：
+F8 原站：打开/可播放等待、是否点播放、是否干预、时码/秒表、音画与错误：
+重启、S5、冷读、回退复测：
+结论（每项只填通过 / 失败 / 阻塞 / 未测），附件及异常：
 ```
 
-## 3. 独立的 ALSA 输出试验
+F4 与 F8 分开测。要验证连续播放，按宿主秒表每隔几秒记画面中的时间、是否换帧、缓冲和听到的声音。暂停、拖进度、重试、降速、静音时段分开列。只录进度条、单帧或音量表不能判定连续播放和同步。关机后按 [交换手册](TRANSFER.md) 在独立盘上查回读结果。保留原盘以便回退。
 
-**另一台测试虚拟机，不是上一节的媒体运行。** 为确认音频还能否到达宿主用户态，在完全独立的 34 MiB 临时盘中放入同一份 `kernel.bin`（SHA-256 见 `alsa-test/hashes.txt`）和一个无 libc 的 ring 3 测试程序 `tests/pcm_guest.c`。不加载桌面、浏览器、GStreamer 或影片。320 MiB、1 CPU、IEM、无网卡、正常虚拟时钟。声卡用 ICH AC97，VirtualBox 音频驱动改为 **ALSA**，Linux 的 ALSA `default` 由 `file` 插件记录，末端接 `null`，不连接实体设备。`alsa-test/alsa.conf` 是当时的测试配置，不要覆盖自己电脑的音频设置。
+## 附：隔离实验室的登记与 IEM 探针
 
-测试程序先发 1.2 秒左 440 / 右 660 Hz 的三角波，再发 1.2 秒左 880 / 右 550 Hz。`alsa-test/COM1.log` 显示提交成功后由程序正常关机。`VBox-extract.log` 显示初始化 ALSA、选择 default、控制器读 460,800 字节及 ACPI S5。**`alsa-test/alsa.raw` 是宿主 ALSA 插件实际收到的 115,200 个双声道帧**，与控制器 DMA、设备流和 `DrvAudioPlay` 的有效 PCM 逐字节相同。SHA-256 `6e8aafc2da84ef26fc104c17f91f4a33fb68ebfbfff1ae3a8629f21e2621f281`。两段各做一次 FFT，左右四个峰都吻合。`alsa-test/ALSA.wav` 是加上普通 WAV 头的副本，`results.txt` 为测量值。另由 `tests/evidence.py` 独立计算三角波，并按 C 的规则模拟测试程序和内核 75% 音量的两次整数截断。与实收的 230,400 个声道样本逐个比较，差异数为 **0**，见 `media-review.txt`。
+这是面向维护者的补充实验，**不是普通安装步骤**。仅在可销毁、与现用 VirtualBox 服务和机器清单完全隔离的环境执行。不要在自己的工作机上直接套用；绝不对已有虚拟机运行探针。没有 VT-x/AMD-V、内核模块或声卡时，不能用这个实验填写上面的默认配置验收表。
 
-开发者若想生成这块**无桌面、播放测试音后自动关机**的临时盘，可在构建过内核后执行（不改分发盘）：
-
-```bash
-D=$(mktemp -d /var/tmp/aster-tone.XXXXXXXX)
-mkdir -p "$D/root/system"
-cp "$WORK/kernel.bin" "$D/"
-gcc -Os -Wall -nostdlib -ffreestanding -fno-stack-protector -static -o "$D/root/system/aster" tests/pcm_guest.c
-python3 tools/disk.py "$D"
-qemu-img convert -f raw -O vdi "$D/aster.raw" "$D/AudioCheck.vdi"
-python3 tools/vm.py "$D/AudioCheck.vdi" "$D/AudioCheck.vbox"
-```
-
-该命令只生成普通测试盘和默认配置，不复现软件仿真与宿主文件采集环境。实际机器若要听音请先调低音量。复核归档的宿主录音可直接用 NumPy：
-
-```bash
-python3 - "$E/alsa-test/alsa.raw" <<'PY'
-import sys, numpy as np
-x = np.fromfile(sys.argv[1], '<i2').reshape(2, 57600, 2)
-print(np.abs(np.fft.rfft(x, axis=1)).argmax(axis=1) * 48000 / 57600)
-PY
-```
-
-两次试验证明的是不同环节，不能宣称已在一台正常加速的 VirtualBox 电脑上流畅、有声地观看网络影片。
+- 取经核验的**完整 VM 包**，不登记基准，另复制到新的可写临时目录。未登记前再次校验整盘和 `.vbox`、清洁状态和配置。用完全独立的用户环境，设置 `VBOX_USER_HOME` 为临时工作目录的绝对路径下的 `config`，在当前目录工作，确认 `VBoxManage list vms` 为空、无外接卷、无运行中的机器。不要复用任何宿主清单、VirtualBox 服务或个人配置。
+- 对试验副本 `VBoxManage registervm "$PWD/Aster.vbox"`，保留 `VBoxManage showvminfo Aster` 和 `VBoxManage showmediuminfo disk "$PWD/Aster.vdi"`。此时应是默认设置。核对 IDE 连接路径、容量和 UUID。登记可能改写**副本**的 XML。只做登记检查的，到此即可 `VBoxManage unregistervm Aster`，不带删除参数。
+- 只为本实验，将登记的试验副本临时改为 `--vm-execution-engine=recompiler --audio-driver=null --memory=992 --uart-mode1=file "$PWD/com1.log"`，保留第二份信息。CPU 限制仍为 100%，未指定时钟降速。注意这既非硬件加速，也没有声音可听。文件名、改动和复位情况必须记录。
+- `tests/vbox_probe.c` 是独立的宿主测试源码，不是客体组件。参考环境为 Linux amd64、VirtualBox 7.2.22 及同版 SDK；需自行按许可准备匹配版本的 `VBoxCAPIGlue.c`、`include`、`glue`、`../xpcom/include` 与 `VBoxRT`。用普通 C 编译器链接 `VBoxRT` 和 `dl`，只在受支持的私有测试运行时布局里加载，**不要改系统安装目录或给程序提权**。探针要求 `--boot-disposable-copy`、上述私有目录、当前 XML 的登记路径、992 MiB 与重编译器，不能代替启动前的整盘哈希检查。超时会强关试验副本，记失败；不得用个人数据。
+- 探针等待 COM1 就绪后依次抓桌面、发送 F9/F2、F1、F6、F12、相对鼠标和回车，尝试通过客体菜单关机。取图名只是期望，需核对真实画面、`S5 request, forced=0`、`PoweredOff` 及关机副本的卷。最后只移除试验机登记，不删除文件；复核未登记基准。此方法不验扬声器、真实网页或默认配置运行性能。
