@@ -10,6 +10,8 @@ static char opened[512], proposed[512], query[200];
 static uint64_t original_id, nextdraft;
 static uint32_t original_crc;
 static PangoLayout *page;
+static uint64_t edge_due;
+static int page_height;
 static cairo_surface_t *photo;
 static char photo_path[512];
 static int zoomimg;
@@ -84,6 +86,9 @@ static int draft(int load) {
     return ok;
 }
 void note_tick(void) {
+    if (down.a == N_BODY && dragging && (buttons & 1) && editing == &body && !dlg.action && !menu &&
+        (my < top_y || my >= top_y + body_height) && hw.uptime >= edge_due)
+        note_pointer(1, 0);
     if (edited && !hexmode && nextdraft && hw.uptime >= nextdraft) {
         nextdraft = 0;
         if (!draft(0))
@@ -272,17 +277,31 @@ void note_open(const char *path) {
             edit_set(&body, (char *)bytes, 0);
         g_free(bytes);
         set_origin(path);
-        body.cursor = 0;
+        edit_move(&body, 0, 0);
     }
     show(NOTES);
     pick_editor(path || edited ? &body : &title);
     dirty = 1;
 }
-static void cursor(int p) {
-    body.cursor = CLAMP(p, 0, (int)strlen(body.value));
-    body.select = 0;
-    offset_x = 1;
-    dirty = 1;
+int note_readonly(void) {
+    return hexmode || hw.fs_health;
+}
+/* Use the laid-out document, including soft wraps, zoom and vertical scroll.
+ * Capture continues outside the body. Right clicks preserve a prior range. */
+void note_pointer(int extend, int context) {
+    pick_editor(&body);
+    if (!page || (context && edit_selected(&body)))
+        return;
+    int y = my - top_y;
+    if (extend && !context && (y < 0 || y >= body_height) && hw.uptime >= edge_due) {
+        int total = MAX(0, page_height - body_height + 4);
+        scroll = CLAMP(scroll + (y < 0 ? -1 : 1) * (zoom + 7), 0, total);
+        edge_due = hw.uptime + 65;
+    }
+    y = CLAMP(y, 0, body_height - 1) + scroll;
+    int p = edit_index(page, mx - windows[NOTES].x - 23, y);
+    edit_move(&body, p, extend);
+    offset_x = 0;
 }
 void note_act(int a, int k) {
     dirty = 1;
@@ -299,21 +318,15 @@ void note_act(int a, int k) {
     }
     if (a == N_NAME) {
         pick_editor(&title);
-        title.select = 1;
+        edit_all(&title);
         return;
     }
     if (a == N_BODY) {
         pick_editor(&body);
         if (k)
             scroll = MAX(0, scroll + k * 75);
-        else if (page) {
-            int p = 0, j = 0;
-            pango_layout_xy_to_index(page, (mx - windows[NOTES].x - 23) * PANGO_SCALE,
-                                     (my - top_y + scroll) * PANGO_SCALE, &p, &j);
-            if (j > 0 && p < (int)strlen(body.value))
-                p = g_utf8_next_char(body.value + p) - body.value;
-            cursor(p);
-        }
+        else
+            note_pointer(shift, 0);
         return;
     }
     if (a == N_ZOOM) {
@@ -380,7 +393,9 @@ void note_act(int a, int k) {
             n = m;
             change();
         }
-        cursor(off + n);
+        edit_move(&body, off, 0);
+        edit_move(&body, off + n, 1);
+        offset_x = 1;
         pick_editor(&body);
         return;
     }
@@ -452,13 +467,14 @@ void note_key(guint sym) {
     if (!editing)
         pick_editor(&body);
     if (editing == &body && (sym == GDK_KEY_Up || sym == GDK_KEY_Down) && page) {
-        int p, j;
-        pango_layout_xy_to_index(page, cur_x * PANGO_SCALE,
-                                 (cur_y + (sym == GDK_KEY_Up ? -zoom : 2 * zoom)) * PANGO_SCALE, &p, &j);
-        cursor(p);
+        int p = edit_index(page, cur_x, cur_y + (sym == GDK_KEY_Up ? -zoom : zoom * 2));
+        edit_move(&body, p, shift);
+        offset_x = 1;
         return;
     }
-    if ((hexmode || hw.fs_health) && !(ctrl && (sym == 'a' || sym == 'c'))) {
+    guint key = gdk_keyval_to_lower(sym);
+    if (note_readonly() && !(ctrl && (key == 'a' || key == 'c')) && sym != GDK_KEY_Home &&
+        sym != GDK_KEY_End && sym != GDK_KEY_Left && sym != GDK_KEY_Right) {
         if (hw.fs_health && gdk_keyval_to_unicode(sym))
             toast("个人卷只读 · 仅能查找和复制");
         return;
@@ -518,6 +534,7 @@ void paint_notes(Win *w) {
     pango_layout_set_wrap(page, PANGO_WRAP_WORD_CHAR);
     int h;
     pango_layout_get_pixel_size(page, NULL, &h);
+    page_height = h;
     PangoRectangle caret;
     pango_layout_get_cursor_pos(page, body.cursor, &caret, NULL);
     cur_y = caret.y / PANGO_SCALE;
@@ -528,24 +545,23 @@ void paint_notes(Win *w) {
     }
     scroll = CLAMP(scroll, 0, MAX(0, h - body_height + 4));
     CLIP(x + 22, top_y - 3, width + 2, body_height + 4);
-    if (editing == &body && body.select)
-        rect(x + 22, top_y - 2 - scroll, width, h + 5, 2, TINT, 1);
     if (!*body.value)
         label("从这里开始写…", x + 25, top_y + 10, width - 10, 14, 0, DIM, -1);
-    color(INK, 1);
-    cairo_move_to(cr, x + 23, top_y - scroll);
-    pango_cairo_show_layout(cr, page);
-    if (editing == &body && !body.select && !ro)
+    edit_show(page, &body, x + 23, top_y - scroll);
+    if (editing == &body && !edit_selected(&body) && !ro)
         rect(x + 23 + cur_x, top_y + cur_y - scroll, 2, caret.height / PANGO_SCALE, 0, ACCENT, 1);
     ENDCLIP;
     if (h > body_height)
         rect(x + W - 19, top_y + body_height * scroll / h, 3, MAX(14, body_height * body_height / h), 1, DIM,
              .64);
     char s[220];
-    if (hexmode)
+    if (editing == &body && edit_selected(&body))
+        FMT(s, "已选 %ld 个字符    ·    Ctrl + C  复制",
+            g_utf8_strlen(body.value + sel_start(&body), sel_end(&body) - sel_start(&body)));
+    else if (hexmode)
         STR(s, "只读预览前 12 KiB · 大文件或非 UTF-8");
     else if (hw.fs_health)
-        STR(s, "个人卷停写 · 可查找或全选复制");
+        STR(s, "个人卷停写 · 可查找或拖选复制");
     else
         FMT(s, "UTF-8    ·    %lu B    ·    %s", strlen(body.value),
             edited ? (nextdraft  ? "编辑中"

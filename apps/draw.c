@@ -430,3 +430,29 @@ void picture(cairo_surface_t *s, int x, int y, int w, int h, double opacity) {
         cairo_paint_with_alpha(cr, opacity);
     cairo_restore(cr);
 }
+
+int edit_point(Region r, int x) {
+    Editor *e = r.editor;
+    style(e->value, r.size, 0);
+    return edit_index(layout, x - r.origin + (editing == e ? e->offset : 0), 0);
+}
+void edit_draw(Editor *e, int x, int y, int width, int size) {
+    if (width < 1)
+        return;
+    style(e->value, size, 0);
+    PangoRectangle caret;
+    pango_layout_get_cursor_pos(layout, e->cursor, &caret, NULL);
+    int total, height, px = PANGO_PIXELS(caret.x);
+    pango_layout_get_pixel_size(layout, &total, &height);
+    if (sel_start(e) == 0 && sel_end(e) == strlen(e->value))
+        e->offset = 0;
+    else {
+        e->offset = CLAMP(e->offset, px - width + 4, px);
+        e->offset = CLAMP(e->offset, 0, MAX(0, total - width + 4));
+    }
+    CLIP(x - 1, y - size, width + 3, 2 * size);
+    edit_show(layout, e, x - e->offset, y - (height + 1) / 2);
+    if (!edit_selected(e))
+        rect(x + px - e->offset, y - size / 2 - 3, 2, size + 6, 1, ACCENT, 1);
+    ENDCLIP;
+}

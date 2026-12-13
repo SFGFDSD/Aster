@@ -39,13 +39,18 @@ static void home(int id, Box b) {
     rect(x, y, w, 54, ROUND, SOFT, 1);
     border(x, y, w, 54, ROUND, editing == &c->address ? ACCENT : LINE, .66);
     glyph(7, x + 26, y + 27, DIM);
-    label(*c->address.value ? c->address.value : "搜索网页或输入网址", x + 48, y + 27, w - 162, 16, 0, INK,
-          -1);
+    if (editing == &c->address && *c->address.value) {
+        int offset = c->address.offset;
+        edit_draw(&c->address, x + 48, y + 27, w - 162, 16);
+        c->address.offset = offset;
+    } else
+        label(*c->address.value ? c->address.value : "搜索网页或输入网址", x + 48, y + 27, w - 162, 16, 0,
+              INK, -1);
     label(cfg.engine == 0   ? "必应"
           : cfg.engine == 2 ? "百度"
                             : "DuckDuckGo",
           x + w - 115, y + 27, 97, 13, 1, ACCENT, 1);
-    add_hit(W_ADDRESS, 0, x, y, w, 54);
+    edit_hit(&c->address, W_ADDRESS, 0, (Box){x, y, w, 54}, x + 48, 16);
     y += 78;
     if (cfg.quick) {
         int cw = (w - 28) / 4;
@@ -268,7 +273,7 @@ static void bar(int id, Tab *t) {
               : v->private      ? "隐私窗口"
                                 : "搜索或输入网址",
               a + 34, y + 65, sz - 70, 14, 0, t->home ? DIM : INK, -1);
-    add_hit(W_ADDRESS, 0, a + 32, y + 47, sz - 65, 35);
+    edit_hit(&c->address, W_ADDRESS, 0, (Box){a + 32, y + 47, sz - 65, 35}, a + 34, 14);
     int starred = book_index(t->uri) >= 0;
     glyph(starred ? 11 : 10, z - 18, y + 65, starred ? ACCENT : DIM);
     add_hit(W_STAR, 0, z - 34, y + 47, 34, 35);
@@ -329,8 +334,8 @@ void paint_web(int id) {
         tool(W_NEXT, 0, 5, a + 260, y + 17, 34, 0);
         tool(W_CLOSEP, 0, 0, a + 300, y + 17, 34, 0);
     }
-    if (editing == &c->address && *c->address.value && !c->address.select && !EQ(t->uri, c->address.value) &&
-        !c->panel && fullpage != id) {
+    if (editing == &c->address && *c->address.value && !edit_selected(&c->address) &&
+        !EQ(t->uri, c->address.value) && !c->panel && fullpage != id) {
         int xx = x + MIN(142, w / 4), width = w - (xx - x) - 82, n = 0;
         for (int j = 0; j < nbooks + (windows[id].private ? 0 : npast) && n < 5; j++) {
             Record *r = j < nbooks ? books + j : past + j - nbooks;
@@ -575,8 +580,7 @@ void web_act(int id, int a, int k) {
                     fullscreen(0);
                 c->panel = c->find = 0;
                 pick_editor(&c->address);
-                c->address.select = 1;
-                c->address.cursor = strlen(c->address.value);
+                edit_all(&c->address);
             }
             break;
         case W_CLIP: {

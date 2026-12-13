@@ -101,8 +101,18 @@ typedef struct {
 } Win;
 typedef struct {
     char value[65536];
-    int cursor, select, offset;
+    /* UTF-8 byte positions like Pango. Either end may come first. */
+    int cursor, anchor, offset;
 } Editor;
+static inline int edit_selected(const Editor *e) {
+    return e->cursor != e->anchor;
+}
+static inline int sel_start(const Editor *e) {
+    return MIN(e->cursor, e->anchor);
+}
+static inline int sel_end(const Editor *e) {
+    return MAX(e->cursor, e->anchor);
+}
 typedef struct {
     unsigned ink, dim, line, soft, base, panel, accent, on, tint, danger;
 } Theme;
@@ -139,6 +149,8 @@ typedef struct {
 typedef struct {
     Box b;
     int id, a, k;
+    Editor *editor;
+    int origin, size;
 } Region;
 typedef struct {
     int id, action, k, n, cur;
@@ -477,6 +489,12 @@ void active_win(int);
 void copy_text(const char *);
 char *paste_text(void);
 void edit_set(Editor *, const char *, int);
+void edit_move(Editor *, int pos, int extend);
+void edit_all(Editor *);
+void edit_hit(Editor *, int a, int k, Box, int origin, int size);
+int edit_point(Region, int x);
+int edit_index(PangoLayout *, int x, int y);
+void edit_show(PangoLayout *, Editor *, int x, int y);
 int edit_key(Editor *, guint, int, int);
 void edit_draw(Editor *, int, int, int, int);
 void edit_field(Editor *, int, int, int, int, int, int, const char *);
@@ -543,6 +561,8 @@ void paint_notes(Win *);
 void paint_photo(Win *);
 void note_act(int, int);
 void note_key(guint);
+void note_pointer(int extend, int context);
+int note_readonly(void);
 void note_tick(void);
 void photo_open(const char *);
 cairo_surface_t *load_image(const char *, int);

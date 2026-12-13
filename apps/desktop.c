@@ -9,23 +9,6 @@ Editor *editing;
 Dialog dlg;
 char *names[] = {"浏览器", "文件", "便笺", "照片",   "设置",   "星板", "放映室", "哔哩哔哩", "电源",
                  "文本",   "收藏", "网页", "回收站", "压缩包", "桌面", "音频",   "应用",     "快捷键"};
-/* WebKitGTK and the native editors live on the same local GTK display.
- * Read CLIPBOARD at paste time, not PRIMARY (a mere selection), and never
- * guess how long a remote WebProcess will take to complete a copy. */
-void copy_text(const char *s) {
-    if (g_utf8_validate(s, -1, NULL))
-        gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), s, -1);
-}
-char *paste_text(void) {
-    /* The only owner supported by our in-process Broadway display is local.
-     * No X server, host clipboard or nested wait for an external provider. */
-    if (!gdk_selection_owner_get(GDK_SELECTION_CLIPBOARD))
-        return NULL;
-    char *v = gtk_clipboard_wait_for_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
-    if (v && (!*v || !g_utf8_validate(v, -1, NULL)))
-        g_clear_pointer(&v, g_free);
-    return v;
-}
 GdkModifierType modifiers;
 guint last_time;
 cairo_t *cr;
@@ -53,119 +36,18 @@ void pick_editor(Editor *e) {
     editing = e;
     dirty = 1;
 }
-void edit_set(Editor *ed, const char *s, int all) {
-    g_strlcpy(ed->value, s, sizeof ed->value);
-    ed->cursor = strlen(ed->value);
-    ed->select = all;
-    ed->offset = 0;
-}
-static int insert(Editor *ed, const char *s) {
-    int n = strlen(s);
-    if (n + strlen(ed->value) >= sizeof ed->value) {
-        toast("输入内容超出 65,535 字节 · 本次输入未写入");
-        return 0;
-    }
-    char *p = ed->value + ed->cursor;
-    memmove(p + n, p, strlen(p) + 1);
-    memcpy(p, s, n);
-    ed->cursor += n;
-    return n != 0;
-}
-int edit_key(Editor *ed, guint sym, int ct, int multiline) {
-    char *b = ed->value;
-    int end = strlen(b), p = CLAMP(ed->cursor, 0, end);
-    if (ct) {
-        if (sym == 'a' || sym == 'A') {
-            ed->cursor = end;
-            ed->select = 1;
-            return 0;
-        }
-        if (sym == 'c' || sym == 'C' || sym == 'x' || sym == 'X') {
-            if (ed->select) {
-                copy_text(b);
-                if (sym == 'x' || sym == 'X') {
-                    edit_set(ed, "", 0);
-                    return 1;
-                }
-            }
-            return 0;
-        }
-        if (sym == 'v' || sym == 'V') {
-            char *value = paste_text();
-            if (!value)
-                return 0;
-            if (!multiline)
-                value[strcspn(value, "\r\n")] = 0;
-            if (*value && ed->select)
-                edit_set(ed, "", 0);
-            int changed = insert(ed, value);
-            g_free(value);
-            return changed;
-        }
-        return 0;
-    }
-    if (sym == GDK_KEY_Left || sym == GDK_KEY_Right || sym == GDK_KEY_Home || sym == GDK_KEY_End) {
-        if (sym == GDK_KEY_Home || (ed->select && sym == GDK_KEY_Left))
-            p = 0;
-        else if (sym == GDK_KEY_End || ed->select)
-            p = end;
-        else if (sym == GDK_KEY_Left && p)
-            p = g_utf8_prev_char(b + p) - b;
-        else if (sym == GDK_KEY_Right && p < end)
-            p = g_utf8_next_char(b + p) - b;
-        ed->cursor = p;
-        ed->select = 0;
-        return 0;
-    }
-    int back = sym == GDK_KEY_BackSpace, del = sym == GDK_KEY_Delete;
-    gunichar ch = gdk_keyval_to_unicode(sym);
-    if (multiline && sym == GDK_KEY_Return)
-        ch = '\n';
-    if (!back && !del && !(multiline && ch == '\n') && (ch < 32 || ch == 127))
-        return 0;
-    if (ed->select) {
-        edit_set(ed, "", 0);
-        if (back || del)
-            return 1;
-    }
-    if (back && p) {
-        int k = g_utf8_prev_char(b + p) - b;
-        memmove(b + k, b + p, end - p + 1);
-        ed->cursor = k;
-        return 1;
-    }
-    if (del && p < end) {
-        char *next = g_utf8_next_char(b + p);
-        memmove(b + p, next, strlen(next) + 1);
-        return 1;
-    }
-    if (back || del)
-        return 0;
-    char encoded[8] = {0};
-    g_unichar_to_utf8(ch, encoded);
-    return insert(ed, encoded);
-}
-void edit_draw(Editor *ed, int x, int y, int w, int size) {
-    int pos = CLAMP(ed->cursor, 0, (int)strlen(ed->value));
-    char save = ed->value[pos];
-    ed->value[pos] = 0;
-    int width = measure(ed->value, size, 0);
-    ed->value[pos] = save;
-    int total = measure(ed->value, size, 0);
-    int k = ed->select ? 0 : MAX(0, width - w + 5);
-    cairo_save(cr);
-    path(x - 1, y - size, w + 3, 2 * size, 0);
-    cairo_clip(cr);
-    if (ed->select && total)
-        rect(x, y - size / 2 - 4, MIN(total + 3, w), size + 8, 3, TINT, 1);
-    label(ed->value, x - k, y, MAX(total + 5, w), size, 0, INK, -1);
-    if (!ed->select || !total)
-        rect(x + width - k, y - size / 2 - 3, 2, size + 6, 1, ACCENT, 1);
-    cairo_restore(cr);
-}
 void add_hit(int a, int k, int x, int y, int w, int h) {
     if (nregions < COUNT(regions) && w > 0 && h > 0)
-        regions[nregions++] = (Region){{x, y, w, h}, layer, a, k};
+        regions[nregions++] = (Region){.b = {x, y, w, h}, .id = layer, .a = a, .k = k};
+}
+void edit_hit(Editor *e, int a, int k, Box b, int origin, int size) {
+    int old = nregions;
+    add_hit(a, k, b.x, b.y, b.w, b.h);
+    if (nregions > old) {
+        regions[old].editor = e;
+        regions[old].origin = origin;
+        regions[old].size = size;
+    }
 }
 static Region target(void) {
     for (int j = nregions - 1; j >= ((menu || dlg.action) ? overlay : 0); j--) {
@@ -195,7 +77,7 @@ void edit_field(Editor *e, int x, int y, int w, int h, int a, int k, const char 
         edit_draw(e, x + 11, y + h / 2, w - 20, 14);
     else if (*e->value)
         label(e->value, x + 11, y + h / 2, w - 20, 14, 0, INK, -1);
-    add_hit(a, k, x, y, w, h);
+    edit_hit(e, a, k, (Box){x, y, w, h}, x + 11, 14);
 }
 void update_wall(void) {
     if (wallpaper)
@@ -875,6 +757,13 @@ static void peek_desktop(void) {
     pick_editor(NULL);
     dirty = 1;
 }
+static void key_to_field(guint, int);
+static int dialog_readonly(void) {
+    return dlg.action == CANCEL || dlg.action == S_VOLUMEINFO || dlg.action == S_PERM_OK ||
+           dlg.action == F_DEFLINK || dlg.action == W_LOCAL || dlg.action == SITE_SWITCH ||
+           dlg.action == SITE_UPDATE_OK || dlg.action == SITE_REMOVE || dlg.action == S_SNAP_OK ||
+           dlg.action == W_APPDATA;
+}
 void act(int id, int a, int k) {
     int m = menu;
     if (a != EDIT_DLG && a != SEARCH)
@@ -977,6 +866,17 @@ void act(int id, int a, int k) {
             }
             syscall(AS_POWER, k, 1);
             break;
+        case TEXT_CMD: {
+            /* Same edit path as Ctrl+C/X/V/A: undo, draft and search handlers
+             * still apply. Do not dispatch to a newly focused document. */
+            if (editing && front() == id) {
+                int saved = ctrl;
+                ctrl = 1;
+                key_to_field(k, 0);
+                ctrl = saved;
+            }
+            break;
+        }
         case OK: {
             int op = dlg.action, win = dlg.id, n = dlg.k;
             dismiss();
@@ -985,10 +885,7 @@ void act(int id, int a, int k) {
             break;
         }
         case EDIT_DLG:
-            if (dlg.action == CANCEL || dlg.action == S_VOLUMEINFO || dlg.action == S_PERM_OK ||
-                dlg.action == F_DEFLINK || dlg.action == W_LOCAL || dlg.action == SITE_SWITCH ||
-                dlg.action == SITE_UPDATE_OK || dlg.action == SITE_REMOVE || dlg.action == S_SNAP_OK ||
-                dlg.action == W_APPDATA) {
+            if (dialog_readonly()) {
                 copy_text(ARG(k));
                 toast("已复制");
                 break;
@@ -1039,8 +936,30 @@ static void move_window(void) {
     }
     geometry(down.id, b);
 }
+static void text_commands(int ro) {
+    entry(TEXT_CMD, 'c', "复制    Ctrl + C");
+    if (!ro) {
+        entry(TEXT_CMD, 'x', "剪切    Ctrl + X");
+        entry(TEXT_CMD, 'v', "粘贴    Ctrl + V");
+    }
+    entry(TEXT_CMD, 'a', "全选    Ctrl + A");
+}
 static void right(Region q) {
     int i = q.id;
+    if (q.editor && !menu && inner(i)) {
+        if (editing != q.editor || !edit_selected(q.editor))
+            edit_move(q.editor, edit_point(q, mx), 0);
+        pick_editor(q.editor);
+        popup(i, 224);
+        text_commands(0);
+        if (q.a == W_ADDRESS) {
+            separator();
+            entry(W_ADDRESS, 0, "选中地址    Ctrl + L");
+            entry(W_COPYURL, 0, "复制当前网址");
+            entry(W_CLIP, 0, "粘贴并转到");
+        }
+        return;
+    }
     if (q.a == TASK) {
         popup(q.k, 218);
         int app = windows[q.k].app;
@@ -1078,13 +997,18 @@ static void right(Region q) {
     else if (webwin(i))
         web_context(i, q.a, q.k);
     else if (kind(i) == NOTES) {
-        popup(i, 196);
-        if (!hw.fs_health) {
+        popup(i, 212);
+        if (q.a == N_BODY) {
+            note_pointer(0, 1);
+            text_commands(note_readonly());
+            separator();
+        }
+        if (!note_readonly()) {
             entry(N_SAVE, 0, "保存    Ctrl + S");
             entry(N_AS, 0, "另存为…");
         }
-        entry(N_FIND, 0, hw.fs_health ? "查找" : "查找 / 替换");
-        if (!hw.fs_health)
+        entry(N_FIND, 0, note_readonly() ? "查找" : "查找 / 替换");
+        if (!note_readonly())
             entry(N_UNDO, 0, "撤销");
         if (note_pending()) {
             separator();
@@ -1098,7 +1022,24 @@ static void right(Region q) {
     }
 }
 static uint64_t prevclick;
-static int prevwin;
+static int prevwin, field_anchor;
+static void start_field(Region q) {
+    Editor *e = q.editor;
+    int prior = editing == e;
+    int pos = edit_point(q, mx);
+    field_anchor = shift && prior ? e->anchor : pos;
+    if (!prior)
+        e->offset = 0;
+    if (q.a == EDIT_DLG)
+        dlg.cur = q.k;
+    if (q.a == W_ADDRESS && !prior) {
+        /* First click selects the URL. A drag always starts at the hit glyph. */
+        web_act(q.id, W_ADDRESS, 0);
+        return;
+    }
+    pick_editor(e);
+    edit_move(e, pos, shift && prior);
+}
 static void input(Event *e) {
     if (tip) {
         dirty = 1;
@@ -1202,6 +1143,14 @@ static void input(Event *e) {
             down.a = 0;
             return;
         }
+        if (q.editor) {
+            start_field(q);
+            return;
+        }
+        if (q.a == N_BODY) {
+            note_pointer(shift, 0);
+            return;
+        }
         if (q.a >= F_BG && q.a <= F_VSCROLL)
             files_pointer(i, 0, q.a, q.k);
         if (q.a == S_VOLUME || q.a == S_SPEED)
@@ -1214,7 +1163,16 @@ static void input(Event *e) {
             dragging = 1;
         if (dragging && (a == MOVE || a == RESIZE))
             move_window();
-        if (a >= F_BG && a <= F_VSCROLL)
+        if (down.editor) {
+            if (dragging && editing == down.editor) {
+                edit_move(editing, field_anchor, 0);
+                edit_move(editing, edit_point(down, mx), 1);
+            } else if ((up & 1) && !dragging && a == EDIT_DLG && dialog_readonly())
+                act(id, a, k);
+        } else if (a == N_BODY) {
+            if (dragging && front() == id)
+                note_pointer(1, 0);
+        } else if (a >= F_BG && a <= F_VSCROLL)
             files_pointer(id, up & 1 ? 2 : 1, q.id == id ? q.a : 0, q.k);
         else if (a == S_VOLUME || a == S_SPEED)
             settings_mouse(a, k);
@@ -1279,7 +1237,8 @@ static void key_to_field(guint sym, int code) {
             act(-1, OK, 0);
         else if (sym == GDK_KEY_Tab && dlg.n)
             act(-1, EDIT_DLG, (dlg.cur + 1) % dlg.n);
-        else if (editing)
+        else if (editing && (!dialog_readonly() ||
+                             (ctrl && (gdk_keyval_to_lower(sym) == 'a' || gdk_keyval_to_lower(sym) == 'c'))))
             edit_key(editing, sym, ctrl, 0);
         return;
     }
@@ -1339,6 +1298,11 @@ static void keyboard(Event *e) {
     }
     web_cancel_context();
     if (sym == GDK_KEY_Escape) {
+        if (menu == 9 && !dlg.action) {
+            menu = 0;
+            dirty = 1;
+            return;
+        }
         if (files_jobs() && !dlg.action && !menu) {
             zip_cancel();
             files_pointer(DESK, 4, 0, 0);
