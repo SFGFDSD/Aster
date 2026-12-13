@@ -391,7 +391,9 @@ static struct PACK {
     u32 addr, count;
 } bdl[32] AL(128);
 static int16_t samples[32][1024] AL(4096);
-static int next, started;
+static int next, started, priming;
+static u64 prime_until;
+static unsigned launches;
 static u64 pushed, nonzero;
 static void sound_init(void) {
     u32 dev = pci_find(0x8086, 0x2415);
@@ -422,7 +424,26 @@ static void sound_init(void) {
     hw.pcm = 1;
     logk("AC97 %x:%x 48000Hz stereo S16LE\n", mixer, bus);
 }
+/* A clocked producer submits the next buffer *at* its timestamp. Starting
+ * a DMA ring with just the first half-buffer leaves no scheduling margin:
+ * exhausting LVI halts the engine and the codec may insert silence. Publish
+ * a short run of consecutive descriptors in one LVI write instead. This
+ * works both at cold start and after an idle device reached the old LVI.
+ * Never hold a short sound forever: the single-CPU device tick releases
+ * the partial batch even if the producer sleeps or exits. */
+static void launch_pcm(void) {
+    barrier();
+    outb(bus + 0x15, (next + 31) & 31);
+    if (!started) {
+        started = 1;
+        outb(bus + 0x1b, 1);
+    }
+    launches++;
+    priming = 0;
+}
 static int fill(void) {
+    if (priming)
+        return priming;
     if (!started)
         return 0;
     u16 sr = inw(bus + 0x16);
@@ -451,19 +472,24 @@ static int audio(const int16_t *s, int bytes) {
                 nonzero++;
         }
         bdl[i].count = k;
-        barrier();
-        outb(bus + 0x15, i);
-        if (!started) {
-            started = 1;
-            outb(bus + 0x1b, 1);
-        }
+        int idle = !priming && !fill();
         next = (i + 1) & 31;
+        if (idle || priming) {
+            if (idle)
+                prime_until = now() + 80 * MS;
+            /* 8 * 512 stereo frames at most, below the normal ring limit. */
+            if (++priming == 8)
+                launch_pcm();
+        } else {
+            barrier();
+            outb(bus + 0x15, i);
+        }
         n -= k;
         pushed += k / 2;
         hw.played += k / 2;
         if (pushed % 96000 < (u64)k / 2 || pushed <= 512)
-            logk("[AC97] frames=%lu nonzero=%lu civ=%d queued=%d\n", pushed, nonzero, inb(bus + 0x14),
-                 fill());
+            logk("[AC97] frames=%lu nonzero=%lu civ=%d queued=%d starts=%d\n", pushed, nonzero,
+                 inb(bus + 0x14), fill(), launches);
     }
     return bytes;
 }
@@ -475,6 +501,8 @@ void devices_init(void) {
     vbox_start();
 }
 void dev_tick(void) {
+    if (priming && now() >= prime_until)
+        launch_pcm();
     input_tick();
     /* A host can request the text we already offered while pid 1 is
      * rendering, blocked on I/O or asleep. Don't make the host wait for
