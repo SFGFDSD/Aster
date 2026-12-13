@@ -66,6 +66,13 @@ __attribute__((force_align_arg_pointer)) void _start(void) {
                 check(!go(AS_HOSTTEXT, TEXT_SEND, reply, sizeof reply));
                 sent = 1;
                 say("text offered");
+                /* While the test host requests UTF-8, do not call AS_LINK at
+                 * all. Under software emulation a frame can take longer than
+                 * the host data-request deadline. The kernel must still serve
+                 * an offer already authorized by pid 1. */
+                struct timespec gap = {.tv_sec = 12};
+                check(!go(SYS_nanosleep, &gap, 0, 0));
+                say("polling resumed");
             }
             if (e.type == 2 && e.down && e.code == 1)
                 end();
@@ -87,6 +94,10 @@ __attribute__((force_align_arg_pointer)) void _start(void) {
                 check(text[k] == expected[k]);
             took = 1;
             say("text received");
+        }
+        if (sent && !reopened) {
+            check(l.text_out > 0);
+            say("PASS service while user interface asleep");
         }
         if (sent && l.text_out && took && clicked && !reopened) {
             reopened = 1;
