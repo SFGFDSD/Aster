@@ -23,10 +23,12 @@ if struct.unpack_from("<II", header, 64) != (0xBEDA107F, 0x00010001):
 disk = uuid.UUID(bytes_le=header[392:408])
 vm = uuid.uuid4()
 mac = "080027" + vm.hex[-6:].upper()
+# Keep the base VM distinct from the two earlier, identically named machines.
+label = "Aster 0.9.0-dev.2" if a.config.stem == "Aster" else a.config.stem + " - " + vm.hex[:6]
 xml = f'''<?xml version="1.0" encoding="UTF-8"?>
 <VirtualBox xmlns="http://www.virtualbox.org/" version="1.19-linux">
-  <Machine uuid="{{{vm}}}" name={quoteattr(a.config.stem)} OSType="Other_64" snapshotFolder="Snapshots">
-    <Description>Aster 0.9 • x86-64 • legacy BIOS / PIIX4 IDE / 82540EM / AC97</Description>
+  <Machine uuid="{{{vm}}}" name={quoteattr(label)} OSType="Other_64" snapshotFolder="Snapshots">
+    <Description>Aster 0.9.0-dev.2 • x86-64 • legacy BIOS / PIIX4 IDE / 82540EM / AC97</Description>
     <MediaRegistry>
       <HardDisks>
         <HardDisk uuid="{{{disk}}}" location={quoteattr(a.image.name)} format="VDI" type="Normal"/>

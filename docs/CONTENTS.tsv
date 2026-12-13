@@ -196,8 +196,8 @@ path	type	bytes	sha256
 /lib64	dir	0	-
 /lib64/ld-linux-x86-64.so.2	file	225672	8642358c60bdf4579911381070c69cc7b1a447809b73d483ce799c4421609d21
 /system	dir	0	-
-/system/ThirdParty.txt	file	2237151	6526241f60c7f696b5212916f22c7d096935d66c3c9e904a1a9d5a05d03464cd
-/system/aster	file	379584	dd0bf8c4a0fca8b8ded7289c41552293574292a7c5ee5233ea9051c128dfc580
+/system/ThirdParty.txt	file	2235110	fa86878343b410e99d3ed7d8ed96daf22e265c86abe9b5fb68c3113079238650
+/system/aster	file	389320	ce4d9cff7a637ece32517e318b6bd41a651aef28d38fe6ffdbacfe09002b682f
 /system/board.html	file	6130	91b88d0d16537846e868c17cf5c9b88f80bfa332ca90c6a3082d416e76e78f5c
 /system/fonts	dir	0	-
 /system/fonts/DejaVuSans-Bold.ttf	file	708920	a4c5bc453ca281d90ea079e596da7ae0dfeb5777497c29ec254e76d97ff6f890
@@ -253,7 +253,6 @@ path	type	bytes	sha256
 /system/media/Sirocco.png	file	748128	37d121ba1e5e838a3dce60696a4cbd8729a9fa2e5c84352acacbdce5fc1f9c3a
 /system/media/Tide.png	file	1069597	b658c7114587b378f8ff2334f9b235c9abe3c976e9f4db0ddde16538b2e576d7
 /system/media.html	file	5391	cae43fe61cf876d081e9d055f491f23643fa2181073baacd36ab7f8c4d7725e4
-/system/pinyin.tsv	file	65115	1e0627b04ba5b6864d8c74d48b3451a0745c0e4578a877c7308b382f7b5b7d3a
 /system/previews	dir	0	-
 /system/previews/Cobalt.png	file	31686	7fff3c9d27744d70eb461ce1bcb8a1579bfa58901909376d727194b3fc21782b
 /system/previews/Inlet.png	file	35772	434df647b6147e8d8ca22342a0d51b9c1ea9b2eda95cfc1a301460b87eda4770

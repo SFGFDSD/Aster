@@ -58,7 +58,7 @@ def check_pair(folder):
 
 def vm(folder, tmp, out):
     check_pair(folder)
-    root = tmp / "Aster"
+    root = tmp / "Aster-dev2"
     common(root)
     for n in ("Aster.vdi", "Aster.vbox"):
         copy(folder / n, root / n)
@@ -111,7 +111,7 @@ def vm(folder, tmp, out):
             "-mtc=off",
             "-mta=off",
             out,
-            "Aster",
+            root.name,
         ],
         cwd=tmp,
         check=True,

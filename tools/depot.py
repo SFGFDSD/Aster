@@ -4,7 +4,7 @@ folder. No archive extraction, build, uploads or execution of downloaded files.
 'check' is offline. 'fetch' downloads ~612 MB and requires explicit consent.
 'signed' ALSO verifies the historical Debian InRelease -> Sources -> files
 chain with a local distribution keyring and sqv. It does not certify individual
-uploader signatures, licensing, the binary build or the two non-indexed inputs.
+uploader signatures, licensing, the binary build or the non-indexed Mesa input.
 """
 
 from pathlib import Path
