@@ -9,7 +9,10 @@ static const int sizes[][2] = {{1024, 768}, {1280, 800},  {1366, 768},
                                {1600, 900}, {1920, 1080}, {2560, 1440}};
 static guint16 units[HOST_TEXT_BYTES / 2];
 static char *previous, *imported;
-static int awaiting_copy;
+/* Tab slots live for the whole desktop. A slot can be closed and reused
+ * while an asynchronous editing query is outstanding. */
+static Tab *copy_tab;
+static int copy_seq, copy_nav;
 static unsigned delivered;
 
 static int preset_width(int i) {
@@ -49,7 +52,7 @@ void host_resize(void) {
 }
 static void forget_copy(void) {
     g_clear_pointer(&previous, g_free);
-    awaiting_copy = 0;
+    copy_tab = NULL;
 }
 static void forget_import(void) {
     if (imported) {
@@ -60,12 +63,32 @@ static void forget_import(void) {
         g_clear_pointer(&imported, g_free);
     }
 }
-void host_web_copy(void) {
-    if (host_info.text_state != TEXT_READY)
-        return;
+void host_web_copy(Tab *t) {
     forget_copy();
+    if (host_info.text_state != TEXT_READY || !t || !t->view || t->home || t->error)
+        return;
     previous = paste_text();
-    awaiting_copy = 1;
+    copy_tab = t;
+    copy_seq = t->seq;
+    copy_nav = t->nav;
+}
+/* Only the callback for the matching, explicit Copy/Cut can authorize an
+ * offer. A timeout is NOT proof of completion. Never sample a later copy
+ * from another tab, a replaced document or a newer host clipboard. */
+void host_web_reply(WebKitWebView *view) {
+    if (!copy_tab)
+        return;
+    if (view)
+        host_poll();
+    Tab *t = copy_tab;
+    if (view && t && t->seq == copy_seq && t->nav == copy_nav && t->view == view && !t->home && !t->error &&
+        t->owner == front() && view_for(t->owner) == t && !editing && !dlg.action) {
+        char *s = paste_text();
+        if (s && (!previous || !EQ(s, previous)))
+            host_copy_text(s);
+        g_free(s);
+    }
+    forget_copy();
 }
 void host_copy_text(const char *s) {
     forget_copy();
@@ -130,18 +153,10 @@ void host_poll(void) {
         delivered = host_info.text_in;
         return;
     }
+    if (last.text_clear != host_info.text_clear || delivered != host_info.text_in)
+        forget_copy();
     if (last.text_clear != host_info.text_clear)
         forget_import();
-    if (awaiting_copy) {
-        /* Reuse the browser's same-view editing fence, not an arbitrary timer. */
-        if (web_input_wait())
-            return;
-        char *s = paste_text();
-        if (s && (!previous || !EQ(s, previous)))
-            host_copy_text(s);
-        g_free(s);
-        forget_copy();
-    }
     if (delivered != host_info.text_in)
         receive();
 }

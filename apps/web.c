@@ -6,30 +6,35 @@ Chrome chrome[NWINDOW];
 static int refresh_ui, pending_probe, sequence;
 static gint64 last_probe, typing;
 /* WebKit serialises keyboard events one at a time, separately from pointer
- * events. Do not dispatch a click past a backlog of keystrokes. After each
- * physical transition, wait for a non-mutating editing query
+ * events. Do not dispatch a click past a backlog of keystrokes. After
+ * a non-modifier transition, wait for a non-mutating editing query
  * to make a round trip to the same page. This neither reads the selection nor
  * executes Copy. GTK, transfers, timers and rendering continue asynchronously.
  * A tardy callback from an old view cannot release a newer fence. */
 static unsigned key_serial, waiting;
-static gint64 key_start, escape_until;
+static gint64 key_deadline, escape_until;
 static void key_roundtrip(GObject *object, GAsyncResult *answer, gpointer key) {
     GError *error = NULL;
     webkit_web_view_can_execute_editing_command_finish(WEBKIT_WEB_VIEW(object), answer, &error);
-    g_clear_error(&error);
-    if (GPOINTER_TO_UINT(key) == waiting)
+    if (GPOINTER_TO_UINT(key) == waiting) {
         waiting = 0;
+        host_web_reply(error ? NULL : WEBKIT_WEB_VIEW(object));
+    }
+    g_clear_error(&error);
 }
-void web_input_fence(Tab *t) {
+void web_input_fence(Tab *t, int clipboard) {
     if (!t || !t->view || t->home || t->error)
         return;
     typing = g_get_monotonic_time();
-    if (typing < escape_until)
+    /* A shared-clipboard command needs its own ordered reply even when an
+     * earlier key timed out. The UI continues to repaint and service HGCM. */
+    int shared = clipboard && host_info.text_state == TEXT_READY;
+    if (!shared && typing < escape_until)
         return;
     if (++key_serial == 0)
         key_serial = 1;
     waiting = key_serial;
-    key_start = typing;
+    key_deadline = typing + (shared ? 6000000 : 1800000);
     webkit_web_view_can_execute_editing_command(t->view, WEBKIT_EDITING_COMMAND_COPY, NULL, key_roundtrip,
                                                 GUINT_TO_POINTER(waiting));
 }
@@ -37,9 +42,10 @@ int web_input_wait(void) {
     if (!waiting)
         return 0;
     gint64 now = g_get_monotonic_time();
-    if (now - key_start < 1800000)
+    if (now < key_deadline)
         return 1;
     waiting = 0;
+    host_web_reply(NULL);
     escape_until = now + 2500000;
     toast("网页迟迟未响应 · 请检查输入再提交");
     return 0;
@@ -271,7 +277,10 @@ static void new_geometry(GdkScreen *s, gpointer unused) {
     g_object_unref(m);
 }
 void web_boot(void) {
-    g_object_set(gtk_settings_get_default(), "gtk-xft-dpi", 98304, "gtk-enable-animations", FALSE, NULL);
+    /* Keep the insertion point visible and steady. A timer-driven caret
+     * invalidates a WebKit surface continuously even in an idle field. */
+    g_object_set(gtk_settings_get_default(), "gtk-xft-dpi", 98304, "gtk-enable-animations", FALSE,
+                 "gtk-cursor-blink", FALSE, NULL);
     gdk_screen_set_resolution(gdk_screen_get_default(), 96);
     g_signal_connect_after(gdk_screen_get_default(), "size-changed", G_CALLBACK(new_geometry), NULL);
     library_load();
@@ -894,8 +903,13 @@ void web_forward_key(int id, guint sym, int code, int down) {
     if (ch)
         e->key.length = g_unichar_to_utf8(ch, buf);
     e->key.string = g_strdup(buf);
+    /* Deliver modifiers to the page. Don't stall the *next* key of a
+     * chord (in particular Paste) for a separate selection query just
+     * because Control changed state. The action has its own fence. */
+    int modifier = e->key.is_modifier;
     send_event(e, 1);
-    web_input_fence(view_for(id));
+    if (!modifier)
+        web_input_fence(view_for(id), 0);
 }
 
 void web_video(Tab *tab) {

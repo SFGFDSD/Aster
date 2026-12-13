@@ -469,6 +469,22 @@ static void findtext(int id, int dir) {
     else
         webkit_find_controller_search_previous(f);
 }
+/* Route a plain shared-clipboard gesture once, through the very same
+ * WebKit editing action as the context menu. Do not type clipboard data,
+ * evaluate script or retry a possibly completed Paste. WebKit still owns
+ * focus, selection, editability and the DOM copy/cut/paste events. */
+static void web_edit(Tab *t, guint k) {
+    if (!t->view || t->home || t->error)
+        return;
+    const char *op = k == 'c'   ? WEBKIT_EDITING_COMMAND_COPY
+                     : k == 'x' ? WEBKIT_EDITING_COMMAND_CUT
+                     : k == 'v' ? WEBKIT_EDITING_COMMAND_PASTE
+                                : WEBKIT_EDITING_COMMAND_SELECT_ALL;
+    if (k == 'c' || k == 'x')
+        host_web_copy(t);
+    webkit_web_view_execute_editing_command(t->view, op);
+    web_input_fence(t, k != 'a');
+}
 void web_act(int id, int a, int k) {
     if (a == W_LOCAL || a == W_ONLY) {
         project_choice(a == W_LOCAL);
@@ -591,18 +607,7 @@ void web_act(int id, int a, int k) {
             }
             break;
         }
-        case W_EDIT:
-            if (v && !t->home && !t->error) {
-                const char *op = k == 'c'   ? WEBKIT_EDITING_COMMAND_COPY
-                                 : k == 'x' ? WEBKIT_EDITING_COMMAND_CUT
-                                 : k == 'v' ? WEBKIT_EDITING_COMMAND_PASTE
-                                            : WEBKIT_EDITING_COMMAND_SELECT_ALL;
-                if (k == 'c' || k == 'x')
-                    host_web_copy();
-                webkit_web_view_execute_editing_command(v, op);
-                web_input_fence(t);
-            }
-            break;
+        case W_EDIT: web_edit(t, k); break;
         case W_LINK:
             if (k == 3) {
                 copy_text(c->link);
@@ -778,6 +783,13 @@ void web_scroll(int id, int n) {
     }
 }
 void web_key(int id, guint sym, int code, int press) {
+    static unsigned char consumed[256];
+    if ((unsigned)code >= COUNT(consumed))
+        return;
+    int paired = consumed[code];
+    consumed[code] = 0;
+    if (!press && paired)
+        return;
     Tab *t = view_for(id);
     if (!t)
         return;
@@ -892,8 +904,12 @@ void web_key(int id, guint sym, int code, int press) {
         }
     }
     if (t->view && !editing && !t->error && !c->panel) {
-        if (press && ctrl && !alt && (lower == 'c' || lower == 'x'))
-            host_web_copy();
+        if (press && ctrl && !alt && !shift && !t->home && host_info.text_state == TEXT_READY &&
+            (lower == 'c' || lower == 'x' || lower == 'v')) {
+            consumed[code] = 1;
+            web_edit(t, lower);
+            return;
+        }
         web_forward_key(id, sym, code, press);
     }
 }
