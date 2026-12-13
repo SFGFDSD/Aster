@@ -97,8 +97,11 @@ python3 tests/faults.py "$WORK"
 python3 tests/pressure.py "$WORK/kernel.bin"
 python3 tests/wal.py "$WORK/kernel.bin"
 python3 tests/tones.py "$WORK/kernel.bin" "$T/tones"
+python3 tests/pcm_prime.py "$WORK/kernel.bin" "$T/prime"
 python3 tests/migration.py "$I"
 python3 tests/reflow.py "$I" "$T/reflow"
+python3 tests/window_text.py "$I" "$T/window-text"
+python3 tests/orbit_transport.py "$I" "$T/orbit-transport"
 python3 tests/pair.py "$I" "$T/pair-tab" tab
 python3 tests/pair.py "$I" "$T/pair-app" app
 python3 tests/pair.py "$I" "$T/pair-tab-button" tab --button

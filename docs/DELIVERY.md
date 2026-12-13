@@ -13,6 +13,7 @@
 | `ThirdPartySources.tar` | 对应的 109 组 Debian 源档、上游的 Mesa 源码、lwIP 及组件表，不含维护用历史索引。见 [第三方说明](../third-party/README.md)。 |
 | `QuickStart.html` | 离线中文上手页，含实际客体画面和本机校验。 |
 | `Guide.pdf` | 与上手页配套的中文图解，含可打印的个人核对单。 |
+| `SHA256SUMS` | 同批手工添加附件的字节摘要（文件名也带版本前缀），不包含这个清单自身或 GitHub 自动生成的压缩包。 |
 | `Commits.bundle` | 基于 `90aca83` 的 Git 增量，用有祖先的克隆导入。无发行标签，不能替代机器。 |
 
 ## 校验干净盘
