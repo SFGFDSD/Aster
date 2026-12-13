@@ -1351,6 +1351,8 @@ static void keyboard(Event *e) {
             dirty = 1;
             return;
         }
+        if (files_cancel_selection(id))
+            return;
         if (filewin(id) && !editing)
             files_pointer(id, 4, 0, 0);
         if (fullpage >= 0) {

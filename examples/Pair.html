@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>两张照片</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='15' fill='%232b365e'/%3E%3Cpath d='M10 18h33v25H10z' fill='%23fff2cc'/%3E%3Cpath d='M20 24h34v25H20z' fill='%2394c3ed'/%3E%3Ccircle cx='41' cy='33' r='5' fill='%23ffde76'/%3E%3Cpath d='M20 44l10-9 9 7 7-5 8 8v4H20z' fill='%235f5c97'/%3E%3C/svg%3E">
+<style>*{box-sizing:border-box}body{margin:0;background:#101b2d;color:#f4f7ff;font:16px/1.65 sans-serif}main{max-width:850px;margin:auto;padding:38px 30px}header{color:#ffce8a;font-weight:bold;font-size:14px;letter-spacing:1.2px}h1{font-size:31px;line-height:1.4;margin:9px 0 5px}p{margin:0;color:#b9cce1}nav{display:flex;flex-wrap:wrap;gap:10px;margin:21px 0}button{font:600 16px/1.35 sans-serif;padding:13px 20px;background:#253954;color:white;border:0;border-radius:8px;cursor:pointer}button:first-child{background:#ffd397;color:#291d2b}button:focus-visible{outline:2px solid #e4f29e;outline-offset:3px}button:disabled{opacity:.5;cursor:default}section{background:#19283f;padding:18px 23px;margin:0 0 15px;border-left:4px solid #8db8e9}strong{color:#faffff;font-size:22px}#files{font:16px/1.7 monospace;color:#b7ead9;white-space:pre-wrap;overflow-wrap:anywhere;margin:7px 0 0}small{color:#aec3db;font-size:14px}#note{font-size:14px;margin-top:5px}b{color:#f5f4ee}@media(max-width:600px){main{padding:26px 19px}h1{font-size:24px}button{font-size:14px;padding:12px}nav{gap:8px}section{padding:15px}#files{font-size:14px}}</style>
+<main><header>文件往返测试　/　离线</header><h1>网页收到了几张照片？</h1><p>用「灯廊」样图，选 <b>2.jpg</b> 和 <b>10.jpg</b>，不要选 <b>1.jpg</b>。按回车确认。</p>
+<nav><button type="button" id="pick">选择多张图片</button><button type="button" id="control">单张对照</button><button type="button" id="save" disabled>导出清单</button></nav>
+<input hidden id="many" type="file" accept="image/jpeg" multiple><input hidden id="one" type="file" accept="image/jpeg">
+<section aria-live="polite"><strong id="count">尚未选择</strong><pre id="files">选择后，这里显示网页实际收到的文件。</pre></section>
+<small>仅在本页核对样图，不联网、不上传。「导出清单」只下载文本，不包含图片。</small><p id="note">只选随附样图，别选个人文件。取消选择不会添加新文件。</p></main>
+<script>
+'use strict';
+const id=x=>document.getElementById(x),known={'1.jpg':[13008,'0331f0c4'],'2.jpg':[11581,'ebddba7e'],'10.jpg':[11848,'888773b2']};
+function crc32(bytes){let c=0xffffffff;for(const b of bytes){c^=b;for(let j=0;j<8;j++) c=(c>>>1)^((c&1)?0xedb88320:0)}return ((c^0xffffffff)>>>0).toString(16).padStart(8,'0')}
+let run=0,text='';const reset=()=>{run++;text='';id('save').disabled=true};
+function prepare(button,key,label){const f=id(key);id(button).onclick=()=>{reset();f.value='';id('count').textContent='本次尚未收到文件';id('files').textContent='等待选择，或已取消。';id('note').textContent=label+' · 本页不上传任何资料。';f.click()};f.onchange=async()=>{
+ const list=Array.from(f.files),token=++run;id('count').textContent=label+'　·　网页收到 '+list.length+' 个文件';const lines=[],report=['mode='+key,'count='+list.length];let ok=true;
+ for(const x of list){let tag='';const control=known[x.name];if(control&&control[0]===x.size){try{tag=crc32(new Uint8Array(await x.arrayBuffer()))}catch(e){tag='read-failed'}}
+ if(!tag||tag!==control[1]){ok=false;lines.push('非预期样图或内容未匹配');continue}
+ lines.push(x.name+'    '+x.size+' B    CRC32 '+tag);report.push([x.name,x.size,tag].join(' '))}
+ if(run!==token)return;id('files').textContent=lines.slice(0,5).join('\n')||'没有文件。'; if(list.length&&ok){text=report.join('\n')+'\n';id('save').disabled=false}
+ id('note').textContent=ok?'核对实际列表，不以窗口里的选中数代替。':'请仅使用「灯廊」原始样图。';
+ }}
+prepare('pick','many','多选请求');prepare('control','one','单选请求');
+id('save').onclick=()=>{if(!text)return;const a=document.createElement('a');const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));a.href=url;a.download='Pair.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);id('note').textContent='已请求下载 Pair.txt，请到文件窗口核对是否写入。'};
+</script></html>

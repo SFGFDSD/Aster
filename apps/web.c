@@ -47,7 +47,11 @@ int web_input_wait(void) {
 
 static WebKitWebContext *regular;
 static WebKitFileChooserRequest *upload;
-static int upload_id = -1;
+static Tab *upload_owner;
+static void withdraw(Tab *t) {
+    if (upload && upload_owner == t)
+        web_abort_upload();
+}
 static int supported_file(const char *p) {
     if (!p)
         return 0;
@@ -342,6 +346,7 @@ static void status_change(WebKitWebView *v, WebKitLoadEvent ev, Tab *t) {
     t->loading = ev != WEBKIT_LOAD_FINISHED;
     refresh_ui = 1;
     if (ev == WEBKIT_LOAD_STARTED) {
+        withdraw(t);
         t->nav++;
         t->progress = 5;
         t->secure = t->error = 0;
@@ -399,6 +404,7 @@ static gboolean failed(WebKitWebView *v, WebKitLoadEvent ev, const char *uri, GE
                         WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE) ||
         g_error_matches(err, WEBKIT_PLUGIN_ERROR, WEBKIT_PLUGIN_ERROR_WILL_HANDLE_LOAD))
         return TRUE;
+    withdraw(t);
     t->loading = 0;
     t->error = 1;
     fail_address(t, uri);
@@ -408,6 +414,7 @@ static gboolean failed(WebKitWebView *v, WebKitLoadEvent ev, const char *uri, GE
     return TRUE;
 }
 static void crashed(WebKitWebView *v, WebKitWebProcessTerminationReason reason, Tab *t) {
+    withdraw(t);
     t->error = 1;
     t->loading = 0;
     snprintf(t->failure, sizeof t->failure, "网页进程已退出（%d） · 按 F5 重新载入", reason);
@@ -503,26 +510,52 @@ static gboolean permit(WebKitWebView *v, WebKitPermissionRequest *r, Tab *t) {
     return TRUE;
 }
 static gboolean choose_upload(WebKitWebView *v, WebKitFileChooserRequest *r, Tab *t) {
-    if (!visible(t) || upload || t == &board || dlg.action || menu || front() != t->owner) {
+    if (v != t->view || !visible(t) || t->home || t->error || upload || t == &board || dlg.action || menu ||
+        front() != t->owner || !valid_url(t->uri, 1)) {
         webkit_file_chooser_request_cancel(r);
         return TRUE;
     }
     upload = g_object_ref(r);
-    upload_id = t->owner;
-    file_request(upload_id, 2);
+    upload_owner = t;
+    file_request(t->owner, webkit_file_chooser_request_get_select_multiple(r) ? PICK_MANY : PICK_ONE);
     return TRUE;
 }
-void upload_result(const char *p) {
+int public_upload(void) {
+    return upload_owner && !upload_owner->priv;
+}
+int upload_path(const char *p) {
+    struct stat st;
+    return supported_file(p) && !stat(p, &st) && S_ISREG(st.st_mode) && !access(p, R_OK);
+}
+void upload_result(const char **paths) {
     if (!upload)
         return;
-    const char *paths[] = {p, NULL};
-    if (p && supported_file(p))
-        webkit_file_chooser_request_select_files(upload, paths);
-    else
-        webkit_file_chooser_request_cancel(upload);
-    g_object_unref(upload);
+    WebKitFileChooserRequest *req = upload;
+    Tab *t = upload_owner;
+    /* Detach before finishing: WebKit callbacks may be reentrant. */
     upload = NULL;
-    upload_id = -1;
+    upload_owner = NULL;
+    int n = 0, allowed = paths && paths[0] && t && t->view && t == view_for(t->owner) && !t->home &&
+                         !t->error && valid_url(t->uri, 1);
+    if (allowed) {
+        for (; paths[n]; n++)
+            if (!upload_path(paths[n])) {
+                allowed = 0;
+                break;
+            }
+        if (n > 1 && !webkit_file_chooser_request_get_select_multiple(req))
+            allowed = 0;
+    }
+    if (diagnostics && t && !t->priv)
+        fprintf(stderr, "[picker] %s count=%d\n", allowed ? "submitted" : "cancelled", allowed ? n : 0);
+    if (allowed)
+        webkit_file_chooser_request_select_files(req, paths);
+    else {
+        webkit_file_chooser_request_cancel(req);
+        if (paths)
+            toast("页面或文件已变化 · 本次未提交");
+    }
+    g_object_unref(req);
 }
 static void link_update(WebKitWebView *v, WebKitHitTestResult *target, guint mod, Tab *t) {
     if (!visible(t) || menu)
@@ -903,9 +936,7 @@ static void board_load(void) {
 void web_tab_release(Tab *t) {
     if (!t)
         return;
-    int id = t->owner;
-    if (upload_id == id)
-        upload_result(NULL);
+    withdraw(t);
     if (t->view) {
         g_signal_handlers_disconnect_by_data(t->view, t);
         gtk_widget_destroy(t->window);
@@ -932,8 +963,11 @@ void web_select(int id, int ix) {
     if (ix < 0 || ix >= MAXTABS || !tabs[ix].seq || tabs[ix].owner != id)
         return;
     Tab *prev = view_for(id);
-    if (prev && prev->window && prev != tabs + ix)
-        gtk_widget_hide(prev->window);
+    if (prev && prev != tabs + ix) {
+        withdraw(prev);
+        if (prev->window)
+            gtk_widget_hide(prev->window);
+    }
     windows[id].selected = ix;
     Chrome *c = chrome + id;
     Tab *t = tabs + ix;

@@ -506,11 +506,46 @@ void popup_settings(int a, int k) {
         commit_grant(k, "");
 }
 static int request_seq, request_nav;
+static char recipient[1024];
+static int is_upload(int op) {
+    return op == PICK_ONE || op == PICK_MANY;
+}
+const char *request_origin(void) {
+    return recipient;
+}
+/* Describe the top-level page by its location, never a site-chosen title.
+ * Exclude credentials, query strings, fragments and text direction controls. */
+static void describe_recipient(Tab *t) {
+    char *name = g_filename_from_uri(t->uri, NULL, NULL);
+    if (name) {
+        FMT(recipient, "交给本地网页  /  %s", base(name));
+        g_free(name);
+    } else {
+        GUri *u = valid_url(t->uri, 0) ? g_uri_parse(t->uri, G_URI_FLAGS_NONE, NULL) : NULL;
+        if (u && g_uri_get_host(u)) {
+            char *origin = g_uri_join(G_URI_FLAGS_NONE, g_uri_get_scheme(u), NULL, g_uri_get_host(u),
+                                      g_uri_get_port(u), "", NULL, NULL);
+            FMT(recipient, "交给顶层站点  /  %s", origin);
+            g_free(origin);
+        } else
+            STR(recipient, "来源无法确认 · 建议取消");
+        if (u)
+            g_uri_unref(u);
+    }
+    const char *bad;
+    if (!g_utf8_validate(recipient, -1, &bad))
+        recipient[bad - recipient] = 0;
+    for (char *p = recipient; *p; p = g_utf8_next_char(p)) {
+        gunichar c = g_utf8_get_char(p);
+        if (g_unichar_iscntrl(c) || g_unichar_type(c) == G_UNICODE_FORMAT)
+            memset(p, '?', g_utf8_next_char(p) - p);
+    }
+}
 void file_request(int id, int op) {
     Tab *t = view_for(id);
     if (!t || !files_choose(op)) {
         toast("请先完成当前文件选择");
-        if (op == 2)
+        if (is_upload(op))
             upload_result(NULL);
         return;
     }
@@ -518,20 +553,53 @@ void file_request(int id, int op) {
     reqwin = id;
     request_seq = t->seq;
     request_nav = t->nav;
+    if (is_upload(op)) {
+        describe_recipient(t);
+        if (diagnostics && !t->priv)
+            fprintf(stderr, "[picker] open win=%d multiple=%d\n", id, op == PICK_MANY);
+    }
+}
+static int same_request(void) {
+    Tab *t = view_for(reqwin);
+    return t && t->seq == request_seq && t->nav == request_nav;
+}
+void web_abort_upload(void) {
+    if (is_upload(filereq)) {
+        filereq = 0;
+        *recipient = 0;
+        files_drop_request();
+    }
+    upload_result(NULL);
+    toast("请求页面已关闭、切换或重新载入 · 选择已取消");
+}
+void web_file_batch(const char **paths) {
+    if (filereq != PICK_MANY || !same_request()) {
+        web_abort_upload();
+        return;
+    }
+    filereq = 0;
+    *recipient = 0;
+    files_drop_request();
+    active_win(reqwin);
+    upload_result(paths);
 }
 void web_file_result(const char *p) {
     int op = filereq;
     filereq = 0;
-    Tab *t = view_for(reqwin);
-    if (!t || t->seq != request_seq || t->nav != request_nav) {
-        if (op == 2)
+    *recipient = 0;
+    if (!op || !same_request()) {
+        if (is_upload(op))
             upload_result(NULL);
         toast("请求页面已关闭或切换 · 选择已取消");
         return;
     }
     active_win(reqwin);
-    if (op == 2)
-        upload_result(p);
+    if (is_upload(op)) {
+        /* A batch never falls through the historical single-path route. */
+        const char *one[] = {p, NULL};
+        upload_result(p && op == PICK_ONE ? one : NULL);
+        return;
+    }
     if (!p)
         return;
     if (op == 4)

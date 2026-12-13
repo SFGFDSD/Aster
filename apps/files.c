@@ -27,6 +27,14 @@ typedef struct {
 } Folder;
 static Folder folders[NWINDOW + 1];
 static int loaded, chooser = -1, choose_id = -1;
+static int multi(int id) {
+    return id == choose_id && chooser == PICK_MANY;
+}
+static int web_choice(int id) {
+    return id == choose_id && (chooser == PICK_ONE || chooser == PICK_MANY);
+}
+static void select_all(Folder *, int);
+static int selected(Folder *);
 static uint64_t clicktime, clickitem;
 static int clickwin = -1;
 static struct {
@@ -321,6 +329,12 @@ static void refresh(int id) {
             }
         }
     }
+    /* Never silently shrink an in-progress upload on refresh. A removal,
+     * rename or new sort order requires a fresh, explicit selection. */
+    if (multi(id) && selected(f)) {
+        select_all(f, 0);
+        toast("列表已刷新 · 本次未提交，请重新选择");
+    }
     GArray *old = f->list;
     f->list = g_array_new(FALSE, FALSE, sizeof(Item));
     f->err = 0;
@@ -359,7 +373,9 @@ static void refresh(int id) {
     more(f, id);
     if (id != DESK)
         FMT(windows[id].title, "文件    /    %s%s", place(f->path),
-            choose_id == id ? "    ·    选择模式" : "");
+            multi(id)         ? "    ·    网页多选"
+            : choose_id == id ? "    ·    选择模式"
+                              : "");
     f->anchor = -1;
     dirty = 1;
 }
@@ -382,9 +398,10 @@ void files_close(int i) {
     Folder *f = folders + i;
     scan_stop(f);
     if (choose_id == i) {
-        if (chooser == 2 || chooser >= 4)
-            web_file_result(NULL);
+        int op = chooser;
         choose_id = chooser = -1;
+        if (op == PICK_ONE || op >= 4)
+            web_file_result(NULL);
     }
     if (editing == f->field)
         pick_editor(NULL);
@@ -418,6 +435,8 @@ static void nav(int id, const char *name, int push) {
     }
     struct stat st;
     f->root_id = !stat(path, &st) ? st.st_ino : 0;
+    if (multi(id))
+        select_all(f, 0);
     STR(f->path, path);
     *f->branch = 0;
     *f->query = 0;
@@ -450,6 +469,19 @@ int files_choose(int k) {
     choose_id = i;
     chooser = k;
     nav(i, DOCS, 1);
+    return 1;
+}
+void files_drop_request(void) {
+    int id = choose_id;
+    if (!inner(id) || !web_choice(id))
+        return;
+    choose_id = chooser = -1; /* do not call back through files_close */
+    close_win(id);
+}
+int files_cancel_selection(int id) {
+    if (!web_choice(id) || editing || !inner(id))
+        return 0;
+    close_win(id);
     return 1;
 }
 void file_info(const char *p) {
@@ -569,7 +601,13 @@ static void open_i(int id, int i) {
             nav(id, p, 1);
         return;
     }
+    if (multi(id))
+        return; /* the only handoff is the all-or-nothing confirmation below */
     if (id == choose_id) {
+        if (chooser == PICK_ONE && (selected(f) > 1 || !upload_path(p))) {
+            toast("此网页只接收一份可读的普通文件");
+            return;
+        }
         int op = chooser;
         choose_id = chooser = -1;
         close_win(id);
@@ -585,7 +623,7 @@ static void open_i(int id, int i) {
             save_settings();
             update_wall();
         }
-        if (op == 2 || op >= 4)
+        if (op == PICK_ONE || op >= 4)
             web_file_result(p);
         if (op == 3) {
             char *u = g_filename_to_uri(p, NULL, NULL);
@@ -765,6 +803,55 @@ static void select_all(Folder *f, int n) {
     for (int i = 0; i < total(f); i++)
         item(f, i)->selected = n;
     dirty = 1;
+}
+/* Item order is the actual sorted list, not the click order. Copy strings
+ * before closing the picker. Do NOT use paths(): ordinary file jobs are
+ * allowed to fold subtrees; a web chooser must not do that. */
+static void confirm_many(int id) {
+    if (!multi(id) || front() != id)
+        return;
+    Folder *f = folders + id;
+    if (f->scanq || f->err) {
+        toast("列表尚未完整读取 · 请等待读取结束或按 F5");
+        return;
+    }
+    if (!selected(f)) {
+        toast("请先选择要交给网页的文件");
+        return;
+    }
+    GPtrArray *files = g_ptr_array_new_with_free_func(g_free);
+    GHashTable *seen = g_hash_table_new(g_str_hash, g_str_equal);
+    const char *error = NULL;
+    for (int i = 0; i < total(f); i++) {
+        Item *t = item(f, i);
+        if (!t->selected)
+            continue;
+        struct stat st;
+        if (t->cmd || t->dir) {
+            error = "选区包含文件夹 · 请只选择普通文件";
+            break;
+        }
+        if (stat(t->path, &st) || !S_ISREG(st.st_mode) || st.st_ino != t->oid || st.st_size != t->size ||
+            st.st_mtime != t->mtime) {
+            error = "文件已经移走或更改 · 未提交任何文件，请按 F5 重选";
+            break;
+        }
+        if (!upload_path(t->path) || !g_hash_table_add(seen, t->path)) {
+            error = "存在不允许、重复或不可读的文件 · 本次未提交";
+            break;
+        }
+        g_ptr_array_add(files, g_strdup(t->path));
+    }
+    g_hash_table_unref(seen);
+    if (error) {
+        if (diagnostics && public_upload())
+            fprintf(stderr, "[picker] refused batch\n");
+        toast(error);
+    } else {
+        g_ptr_array_add(files, NULL);
+        web_file_batch((const char **)files->pdata);
+    }
+    g_ptr_array_unref(files);
 }
 static void drawlist(int id, Folder *f, int x, int y, int w, int h) {
     static char *head[] = {"名称", "修改日期", "类型", "大小"};
@@ -1006,15 +1093,21 @@ void paint_files(int id) {
             }
         }
     }
-    if (hw.fs_health)
-        button(S_CHECK, 4, "恢复", a, y + 54, 66, 31, 1);
-    else
-        button(F_NEW, 0, "新建", a, y + 54, 66, 31, 1);
-    tool(F_SEARCH, 0, 7, a + 74, y + 54, 31, 0);
-    tool(F_REFRESH, 0, 6, a + 109, y + 54, 31, 0);
-    tool(F_MORE, 0, 8, a + 144, y + 54, 31, 0);
-    if (width > 490)
-        button(F_GLOBAL, 1, "全局搜索", a + 188, y + 54, 91, 31, 0);
+    if (web_choice(id)) {
+        rect(a, y + 54, width - 161, 31, 6, TINT, 1);
+        label(request_origin(), a + 10, y + 69, width - 181, 13, 1, ACCENT, -1);
+        tool(F_SEARCH, 0, 7, a + width - 154, y + 54, 31, 0);
+    } else {
+        if (hw.fs_health)
+            button(S_CHECK, 4, "恢复", a, y + 54, 66, 31, 1);
+        else
+            button(F_NEW, 0, "新建", a, y + 54, 66, 31, 1);
+        tool(F_SEARCH, 0, 7, a + 74, y + 54, 31, 0);
+        tool(F_REFRESH, 0, 6, a + 109, y + 54, 31, 0);
+        tool(F_MORE, 0, 8, a + 144, y + 54, 31, 0);
+        if (width > 490)
+            button(F_GLOBAL, 1, "全局搜索", a + 188, y + 54, 91, 31, 0);
+    }
     for (int i = 0; i < 3; i++) {
         int z = x + W - 127 + i * 37;
         if (f->view == i)
@@ -1041,7 +1134,26 @@ void paint_files(int id) {
     }
     drawlist(id, f, a, y + 96, width - 4, H - 137);
     int sel = selected(f);
-    FMT(b, "%d 项   ·   已选 %d%s", total(f), sel, id == choose_id ? "   ·   打开文件以确认选择" : "");
+    if (multi(id)) {
+        int end = a + width - 5, top = y + H - 38;
+        FMT(b, "已选 %d 项%s", sel, width > 565 ? "    ·    点选或框选，回车确认" : "");
+        if (f->scanq || f->err)
+            STR(b, f->scanq ? "正在读取…" : "列表不完整 · 请按 F5");
+        label(b, a + 5, top + 16, width - 226, 13, 1, sel ? ACCENT : DIM, -1);
+        button(F_PICK, 0, "取消", end - 203, top, 69, 32, 0);
+        FMT(b, "确认选择 (%d)", sel);
+        if (sel && !f->scanq && !f->err)
+            button(F_PICK, 1, b, end - 125, top, 125, 32, 1);
+        else {
+            rect(end - 125, top, 125, 32, 6, SOFT, .62);
+            label(b, end - 125, top + 16, 125, 13, 0, DIM, 0);
+        }
+        return;
+    }
+    FMT(b, "%d 项   ·   已选 %d%s", total(f), sel,
+        web_choice(id)    ? "   ·   仅单选，打开文件即交给网页"
+        : id == choose_id ? "   ·   打开文件以确认选择"
+                          : "");
     if (f->scanq)
         FMT(b, "正在读取…  已列出 %d 项   ·   Esc 停止", total(f));
     else if (f->err)
@@ -1263,6 +1375,15 @@ void file_rbutton(int id, int a, int k) {
         f->anchor = k;
     }
     popup(id, 216);
+    if (multi(id)) {
+        if (t && t->dir && selected(f) == 1)
+            entry(F_OPEN, k, "打开文件夹");
+        else if (selected(f))
+            entry(F_PICK, 1, "确认选择    Enter");
+        entry(F_SELECT, 0, "全选    Ctrl + A");
+        entry(F_PICK, 0, "取消选择并返回    Esc");
+        return;
+    }
     if (t && t->cmd) {
         int z = t->cmd - 1;
         if (z >= 6) {
@@ -1388,7 +1509,18 @@ void files_act(int id, int a, int k) {
     ctx = id;
     Item *t = item(f, k);
     dirty = 1;
+    if (multi(id) && a != F_PICK && a != F_GO && a != F_BACK && a != F_UP && a != F_SELECT && a != F_OPEN &&
+        a != F_PATH && a != F_SEARCH && a != F_GLOBAL && a != F_VIEW && a != F_REFRESH)
+        return;
     switch (a) {
+        case F_PICK:
+            if (!multi(id))
+                return;
+            if (k)
+                confirm_many(id);
+            else
+                close_win(id);
+            return;
         case F_NEW:
             popup(id, 200);
             entry(F_NEWDIR, 0, "文件夹");
@@ -1613,7 +1745,10 @@ void files_key(int id, guint sym) {
         return;
     }
     if (ctrl) {
-        switch (gdk_keyval_to_lower(sym)) {
+        guint key = gdk_keyval_to_lower(sym);
+        if (multi(id) && key != 'a' && key != 'l' && key != 'f')
+            return;
+        switch (key) {
             case 'a': files_act(id, F_SELECT, 0); break;
             case 'c': copy_sel(f, 0); break;
             case 'x': copy_sel(f, 1); break;
@@ -1645,8 +1780,14 @@ void files_key(int id, guint sym) {
         }
         return;
     }
-    if (sym == GDK_KEY_Return)
-        open_i(id, single(f));
+    if (sym == GDK_KEY_Return) {
+        int i = single(f);
+        if (multi(id) && !(i >= 0 && selected(f) == 1 && item(f, i)->dir))
+            confirm_many(id);
+        else
+            open_i(id, i);
+        return;
+    }
     if (sym == GDK_KEY_Delete)
         files_act(id, F_DELETE, shift || under(f->path, BIN));
     if (id != DESK) {
@@ -1658,6 +1799,8 @@ void files_key(int id, guint sym) {
     if (!alt && total(f) &&
         (sym == GDK_KEY_Up || sym == GDK_KEY_Down || sym == GDK_KEY_Left || sym == GDK_KEY_Right)) {
         int i = single(f);
+        if (multi(id) && item(f, f->anchor) && item(f, f->anchor)->selected)
+            i = f->anchor;
         int step = sym == GDK_KEY_Up || sym == GDK_KEY_Down ? MAX(1, f->cols) : 1;
         if (sym == GDK_KEY_Up || sym == GDK_KEY_Left)
             step = -step;
@@ -1818,9 +1961,10 @@ void files_pointer(int id, int phase, int a, int k) {
                 for (int j = 0; j < total(f); j++)
                     item(f, j)->selected = (j >= MIN(n, f->anchor) && j <= MAX(n, f->anchor));
             } else {
-                if (!ctrl && !t->selected)
+                int toggle = ctrl || (multi(id) && !t->dir);
+                if (!toggle && !t->selected)
                     select_all(f, 0);
-                untoggle = ctrl && t->selected;
+                untoggle = toggle && t->selected;
                 t->selected = 1;
                 f->anchor = n;
             }
@@ -1851,11 +1995,16 @@ void files_pointer(int id, int phase, int a, int k) {
     if (phase == 2) {
         boxsel = 0;
         if (z == F_ITEM && t && t->oid == press_id) {
-            if (dragging)
-                drop_selection(id, n);
-            else if (untoggle && a == z && n == k)
+            if (dragging) {
+                if (!multi(id))
+                    drop_selection(id, n);
+            } else if (untoggle && a == z && n == k)
                 t->selected = 0;
             else if (!ctrl && !shift && a == z && n == k) {
+                if (multi(id) && !t->dir) {
+                    dirty = 1;
+                    return;
+                }
                 select_all(f, 0);
                 t->selected = 1;
                 int activate =
