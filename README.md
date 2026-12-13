@@ -2,7 +2,7 @@
 
 **从 BIOS 启动的 x86-64 中文桌面操作系统。** Aster 有自己的内核、驱动和 PrismFS 文件系统。把网页添加到桌面，点图标就能在独立窗口里打开它。
 
-**开发预览** · [开机步骤](#先开机) · [中文手册](docs/GUIDE.md) · [从 dev.1 迁移](docs/TRANSFER.md#dev1) · [从源码构建](docs/BUILD.md)
+**[下载虚拟机 · 89.9 MB](https://github.com/SFGFDSD/Aster/releases/download/v0.9.0-dev.2/Aster-0.9.0-dev.2-VirtualBox.7z)** · [预览版说明与校验](https://github.com/SFGFDSD/Aster/releases/tag/v0.9.0-dev.2) · [开机步骤](#先开机) · [中文手册](docs/GUIDE.md) · [从 dev.1 迁移](docs/TRANSFER.md#dev1)
 
 [![Aster dev.2 从虚拟硬盘启动后的中文桌面：极光、湖面与帆船，底部是深色任务栏](docs/screenshots/desktop.webp)](docs/screenshots/desktop.webp?raw=true)
 
@@ -26,7 +26,7 @@
 
 ## 先开机
 
-本分支是源码和截图。**Code → Download ZIP 不是启动盘。** 可按 [构建指南](docs/BUILD.md) 生成镜像。已有本版完整 7z 时，按下面三步开机。
+试用本版只需 **[下载整机 7z](https://github.com/SFGFDSD/Aster/releases/download/v0.9.0-dev.2/Aster-0.9.0-dev.2-VirtualBox.7z)**。这是开发预览，不是标为 Latest 的稳定版。**Code → Download ZIP** 和 **Source code** 都不能直接开机。
 
 1. 用 7-Zip 把完整的 `Aster-0.9.0-dev.2-VirtualBox.7z` 解压到**新文件夹**，不要覆盖旧版。
 2. 打开 VirtualBox 7.x，点 **添加**。进入刚解压的 `Aster-dev2` 文件夹，选 **`Aster.vbox`**。不是 `.vdi`，也不是「新建」。
@@ -77,7 +77,9 @@ python3 tools/transfer.py import /path/to/clean/Aster.vdi /path/to/new-vm sample
 
 ## 从哪里继续
 
-本分支从 dev.1 接续 14 次开发提交。验收的源码是 `181a6ea`；此后的首页更新只涉及 `README.md` 和 `docs/screenshots/`。
+[本版源码](https://github.com/SFGFDSD/Aster/tree/v0.9.0-dev.2) · [第三方源档](https://github.com/SFGFDSD/Aster/releases/download/v0.9.0-dev.2/Aster-0.9.0-dev.2-ThirdPartySources.tar) · [全部版本](https://github.com/SFGFDSD/Aster/releases)
+
+标签 `v0.9.0-dev.2` 保留从 dev.1 接续的 14 次开发提交，指向验收源码 `181a6ea`。分支在此之后只改动 `README.md` 和 `docs/screenshots/`。第三方源档 TAR 含清单中的 368 件源文件、lwIP 和说明，不含内部核验的历史签名索引。
 
 | 要做的事 | 对应文件 |
 |---|---|
