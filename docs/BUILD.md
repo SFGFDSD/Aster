@@ -36,14 +36,14 @@ python3 tools/catalog.py "$WORK/Aster.vdi" > "$WORK/contents.tsv"
 sha256sum "$WORK/kernel.bin" "$WORK/aster" "$WORK/aster.raw"
 ```
 
-- `tools/base_runtime.py` 先对旧版前 601,448 个逻辑扇区做固定 SHA-256 比较，只提取系统区到新树。`Makefile` 生成 `kernel.elf`、`kernel.bin`，用 `-fmacro-prefix-map` 消除 lwIP 断言中的绝对 WORK 路径。`apps` 重编桌面、WebKit 接口和 GStreamer 声卡接收器。`skies.py` 计算程序壁纸，更新桌面文件、预览和字表。所有图像来自本地绘制代码或基线的已有资源。
+- `tools/base_runtime.py` 先对旧版前 601,448 个逻辑扇区做固定 SHA-256 比较，只提取系统区到新树。`Makefile` 生成 `kernel.elf`、`kernel.bin`，用 `-fmacro-prefix-map` 消除 lwIP 断言中的绝对 WORK 路径。`apps` 重编桌面、WebKit 接口和 GStreamer 声卡接收器。`skies.py` 计算程序壁纸，更新桌面文件和预览；本版不再打入拼音字表。所有图像来自本地绘制代码或基线的已有资源。
 - `tools/disk.py` 用自研 `kernel/boot.asm`、新内核、只读运行时与空的个人区构造 `aster.raw`。`qemu-img` 转动态 VDI，逐逻辑扇区 compare 和容器检查，`tools/vm.py` 生成相对路径 XML。`verify.py` 独立核验。`WORK` 下的 `Aster.vdi` 和 `Aster.vbox` 是一组。不要直接启动它们，先复制整组。
 - `SOURCE_DATE_EPOCH` 固定系统项时间而不改 RTC。
 - 相同逻辑盘也会因新生成的 VDI UUID、机器标识和 MAC 令 `.vdi/.vbox` **整文件**哈希不同。不要手动抄 UUID。自建盘配套使用自己的 `SYSTEM.id`、`SHA256SUMS`。要比较参考内容可以执行 `cmp docs/CONTENTS.tsv "$WORK/contents.tsv"` 和 `cmp docs/SYSTEM.id "$WORK/SYSTEM.id"`，不同编译环境并不保证字节复现。
 
 ### 只对照这次修复后的参考构建
 
-在同一终端、上述路线 A 完成后执行。以下是从交接源码重新构建并和制盘目录逐字节核对的产物，**不是**前一轮未持久化 IndexedDB 的内核或桌面。`aster.raw` 是整块逻辑盘，不是 `.vdi` 容器。若有差异，保留两套结果，检查依赖、工具链及 `SYSTEM.id`，不要把自建盘当成验证过的附件。
+在同一终端、上述路线 A 完成后执行。以下是从交接源码重新构建并和制盘目录逐字节核对的产物，**不是**前一版带拼音的桌面。`aster.raw` 是整块逻辑盘，不是 `.vdi` 容器。若有差异，保留两套结果，检查依赖、工具链及 `SYSTEM.id`，不要把自建盘当成验证过的附件。
 
 ```bash
 (
@@ -122,7 +122,7 @@ python3 tests/orbit_frames.py "$I" "$T/desktop/write" "$T/dual"
 
 这些测试在 QEMU 的一次性盘副本上注入 PS/2 和读屏，使用 1280×800、默认主题和输入速度；网页初始化过慢可使用脚本 `--pace` 选项，不能删除断言来换取通过。`draft.py` 有一台故意终止的模拟器。`faults.py` 使用单独链接的错误注入内核，冷读换回正式内核。`python3 tests/rollback.py "$BASE08" "$T/old-pair" --create` 可在 0.8 **空盘副本**内通过 PS/2 新建两份测试文档。`python3 tests/upgrade.py "$I" "$T/upgrade-real" --old "$T/old-pair/test.vdi"` 测迁移；`python3 tests/rollback.py "$T/old-pair/test.vdi" "$T/back08"` 回到旧盘另一副本上核查。`upgrade.py --old` 只接受实验室专门准备的两篇便笺样盘，不是迁移入口。`tests/export.py` 仅用两代有效的 0.8 v1 测试盘。
 
-`selection` 逐字节核对网页和便笺之间的中英互贴、左右拖选、跨行、撤销、地址栏片段、大小写和文件剪贴板。`context` 用普通 HTML 自测右键完整事件、自动 SVG 和手选。`focus` 验证 Shift 选区和切窗。`tests/previous.py` 仅用 dev.1 `echo.py` 生成的合成 `write/test.vdi` 做第一参数，第二参数是 dev.2 未启动参考 VDI，第三参数是新目录；它会启动新机并录屏，不要传个人盘。
+`selection` 逐字节核对网页和便笺之间的中英互贴、左右拖选、跨行、撤销、地址栏片段、大小写和文件剪贴板。`context` 用普通 HTML 自测右键完整事件、自动 SVG 和手选。`focus` 验证 Shift 选区和切窗。`readonly` 验只读预览、组合字符与 CRLF。`tests/previous.py` 仅用 dev.1 `echo.py` 生成的合成 `write/test.vdi` 做第一参数，第二参数是 dev.2 未启动参考 VDI，第三参数是新目录；它会启动新机并录屏，不要传个人盘。
 
 `indexed` 同时验证 `link rel=icon` 的 PNG、缺省 `/favicon.ico`、数据清理及卸载。它在 8765 建仅限回环的 HTTP 样例，检查同源应用、普通与隐私环境、事务完成、回滚、超限、真冷读和清理；需要 Python 的 sqlite3 模块。不要并行运行其他占用相同端口的试验。`store_restore` 从 `indexed/work` 的 S5 副本进行全卷导出、预演及同版 `rebuild`，核对文件树后从新机读回两条记录。`replica` 验本地改名和换来源，`echo` 从 `examples/IndexedDB.html` 做单页演练。`wal` 在 384 MiB 的另制小盘上验证易失共享索引、持久 WAL、附件复制和拒绝忙时清理。仅针对 WebKitGTK 2.54.3 / 4.1 的目录和预算行为；升级库必须重走这些测试，不能只看构建通过。
 

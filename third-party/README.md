@@ -21,8 +21,8 @@ python3 tools/depot.py signed /path/to/Upstream/sources /path/to/Upstream/indexe
 (cd /path/to/Upstream && sha256sum -c SHA256SUMS)
 ```
 
-第一条核对 `docs/CONTENTS.tsv` 的 273 个非目录文件、144 个组件与 111 个去重的源版本（另有捆绑的 lwIP），给出获取清单。`provenance.py --audit DIR` 独立检查 `.dsc` 里的 SHA-256 和长度；`depot.py check` 再比对本批锁定的**每个文件**，包括 `.dsc` 本身。`signed` 另经本机 `sqv` 核验两份 Debian InRelease 签名，对照 Sources 索引和 367 份归档的路径、大小与哈希。两个独立输入只按项目基准哈希核对，**没有声称**它们受这两份索引签名覆盖。签名链本身不是对每个上传人的单独验签。
+第一条核对 `docs/CONTENTS.tsv` 的 272 个非目录文件、143 个组件与 110 个去重的源版本（另有捆绑的 lwIP），给出获取清单。`provenance.py --audit DIR` 独立检查 `.dsc` 里的 SHA-256 和长度；`depot.py check` 再比对本批锁定的**每个文件**，包括 `.dsc` 本身。`signed` 另经本机 `sqv` 核验两份 Debian InRelease 签名，对照 Sources 索引和 367 份归档的路径、大小与哈希。独立的 softpipe 归档按项目 SHA-256 校验，不属于这两份索引的签名范围；捆绑的 lwIP 由构建脚本另查。签名链本身不是对每个上传人的单独验签。
 
-如只剩 Source，可在允许联网时显式执行 `python3 tools/depot.py fetch NEW_DIR --download` 取锁定版本（约 621 MB，**非安装步骤**）。镜像迁移、重定向或任何校验不符时会停报缺项；不可拿新版替代，按 `packages.tsv` 的 Snapshot 索引另取同名同哈希原件，再查 `depot.py check`。该命令不恢复历史签名索引；优先保存完整的 `ThirdPartySources.7z`。
+如只剩 Source，可在允许联网时显式执行 `python3 tools/depot.py fetch NEW_DIR --download` 取锁定版本（约 612 MB，**非安装步骤**）。镜像迁移、重定向或任何校验不符时会停报缺项；不可拿新版替代，按 `packages.tsv` 的 Snapshot 索引另取同名同哈希原件，再查 `depot.py check`。该命令不恢复历史签名索引；优先保存完整的 `ThirdPartySources.7z`。
 
 **分发检查仍有未结项。** 实物归档和校验不是法律意见。此批仅交私下开发预览；公开托管前还须复核二进制与源档、各组件许可条款、动态重链接、字库、编解码和当地专利事项、源码可用期限与托管方式，且由权利人确定 Aster 原创部分的授权。请让源码与相应二进制在同一位置可取得。此文不替作者选择新的开源许可证。
