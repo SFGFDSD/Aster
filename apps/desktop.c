@@ -721,6 +721,8 @@ static void paint_hint(void) {
     label(s, x + 10, y + 15, w - 20, 13, 0, INK, 0);
 }
 static void frame(void) {
+    if (dirty && web_prefer_reply())
+        return;
     int page = page_dirty, id = front();
     page_dirty = 0;
     if (!dirty && !page)
@@ -1532,6 +1534,10 @@ static gboolean run(gpointer data) {
     }
     Event e;
     for (int i = 0; i < 90 && !web_input_wait() && syscall(AS_EVENT, &e) > 0; i++) {
+        /* A late clipboard response is only valid while nothing else has
+         * been initiated. The Cut/Copy chord's own key-up is not a gesture. */
+        if (e.type != 2 || e.down)
+            web_input_interrupt();
         if (e.type == 2)
             keyboard(&e);
         else

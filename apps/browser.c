@@ -483,7 +483,7 @@ static void web_edit(Tab *t, guint k) {
     if (k == 'c' || k == 'x')
         host_web_copy(t);
     webkit_web_view_execute_editing_command(t->view, op);
-    web_input_fence(t, k != 'a');
+    web_input_fence(t, k);
 }
 void web_act(int id, int a, int k) {
     if (a == W_LOCAL || a == W_ONLY) {

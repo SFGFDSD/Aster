@@ -67,7 +67,11 @@ void host_web_copy(Tab *t) {
     forget_copy();
     if (host_info.text_state != TEXT_READY || !t || !t->view || t->home || t->error)
         return;
-    previous = paste_text();
+    /* Hold only a fingerprint, not a second copy of possibly sensitive
+     * text, while the WebProcess finishes the explicit operation. */
+    char *before = paste_text();
+    previous = before ? g_compute_checksum_for_string(G_CHECKSUM_SHA256, before, -1) : NULL;
+    g_free(before);
     copy_tab = t;
     copy_seq = t->seq;
     copy_nav = t->nav;
@@ -84,8 +88,12 @@ void host_web_reply(WebKitWebView *view) {
     if (view && t && t->seq == copy_seq && t->nav == copy_nav && t->view == view && !t->home && !t->error &&
         t->owner == front() && view_for(t->owner) == t && !editing && !dlg.action) {
         char *s = paste_text();
-        if (s && (!previous || !EQ(s, previous)))
+        char *fingerprint = s ? g_compute_checksum_for_string(G_CHECKSUM_SHA256, s, -1) : NULL;
+        if (fingerprint && (!previous || !EQ(fingerprint, previous)))
             host_copy_text(s);
+        else
+            toast("网页没有新的共享文字 · 请核对内容");
+        g_free(fingerprint);
         g_free(s);
     }
     forget_copy();

@@ -1,4 +1,5 @@
 #include "web.h"
+#include "edit_order.h"
 /* GTK's real toplevel keeps the CPU-rendered WebView and media pipeline
  * mapped. Aster is the compositor. A home tab has no WebProcess at all. */
 Tab tabs[MAXTABS], board;
@@ -11,44 +12,60 @@ static gint64 last_probe, typing;
  * to make a round trip to the same page. This neither reads the selection nor
  * executes Copy. GTK, transfers, timers and rendering continue asynchronously.
  * A tardy callback from an old view cannot release a newer fence. */
-static unsigned key_serial, waiting;
-static gint64 key_deadline, escape_until;
+static EditOrder order_gate;
+static gint64 escape_until;
 static void key_roundtrip(GObject *object, GAsyncResult *answer, gpointer key) {
     GError *error = NULL;
+    /* The boolean answers whether Copy is possible *now*. It is false after
+     * a successful Cut. It is the arrival of the ordered reply, not that
+     * boolean, that matters. Errors never grant permission. */
     webkit_web_view_can_execute_editing_command_finish(WEBKIT_WEB_VIEW(object), answer, &error);
-    if (GPOINTER_TO_UINT(key) == waiting) {
-        waiting = 0;
-        host_web_reply(error ? NULL : WEBKIT_WEB_VIEW(object));
-    }
+    int r = edit_response(&order_gate, GPOINTER_TO_UINT(key), g_get_monotonic_time());
+    if (r != EDIT_IGNORE)
+        host_web_reply(!error && r == EDIT_DELIVER ? WEBKIT_WEB_VIEW(object) : NULL);
     g_clear_error(&error);
 }
-void web_input_fence(Tab *t, int clipboard) {
+void web_input_interrupt(void) {
+    if (edit_revoke(&order_gate))
+        host_web_reply(NULL);
+}
+void web_input_fence(Tab *t, guint command) {
     if (!t || !t->view || t->home || t->error)
         return;
     typing = g_get_monotonic_time();
-    /* A shared-clipboard command needs its own ordered reply even when an
-     * earlier key timed out. The UI continues to repaint and service HGCM. */
-    int shared = clipboard && host_info.text_state == TEXT_READY;
-    if (!shared && typing < escape_until)
+    int mode = EDIT_ORDINARY;
+    if (host_info.text_state == TEXT_READY) {
+        if (command == 'c' || command == 'x')
+            mode = EDIT_COPY_OUT;
+        else if (command == 'v')
+            mode = EDIT_PASTE_IN;
+    }
+    if (mode == EDIT_ORDINARY && typing < escape_until)
         return;
-    if (++key_serial == 0)
-        key_serial = 1;
-    waiting = key_serial;
-    key_deadline = typing + (shared ? 6000000 : 1800000);
+    unsigned id = edit_issue(&order_gate, mode, typing);
     webkit_web_view_can_execute_editing_command(t->view, WEBKIT_EDITING_COMMAND_COPY, NULL, key_roundtrip,
-                                                GUINT_TO_POINTER(waiting));
+                                                GUINT_TO_POINTER(id));
+}
+int web_prefer_reply(void) {
+    /* Don't start a full desktop repaint in the same dispatch as an
+     * outbound editing command. No sleeps: GTK and device polling continue. */
+    return order_gate.offer && order_gate.input && g_get_monotonic_time() - typing < 180000;
 }
 int web_input_wait(void) {
-    if (!waiting)
+    if (!order_gate.input && !order_gate.offer)
         return 0;
     gint64 now = g_get_monotonic_time();
-    if (now < key_deadline)
-        return 1;
-    waiting = 0;
-    host_web_reply(NULL);
-    escape_until = now + 2500000;
-    toast("网页迟迟未响应 · 请检查输入再提交");
-    return 0;
+    if (order_gate.offer && now >= order_gate.discard_at)
+        web_input_interrupt();
+    if (edit_release(&order_gate, now)) {
+        escape_until = now + 2500000;
+        if (order_gate.offer) {
+            fprintf(stderr, "[WebKit] delayed edit reply; releasing input\n");
+            toast("网页处理较慢 · 请核对主机文字");
+        } else
+            toast("网页迟迟未响应 · 请检查输入再提交");
+    }
+    return order_gate.input != 0;
 }
 
 static WebKitWebContext *regular;
@@ -885,6 +902,10 @@ static void mouse(int x, int y, Event *s) {
     }
     t->mouse = s->buttons;
     send_event(e, 0);
+    /* Mouse and key IPC queues differ. Give a primary-button transition a
+     * turn on the page before a following host paste can overtake it. */
+    if ((changes & 1) && !s->delta && host_info.text_state == TEXT_READY)
+        web_input_fence(t, 0);
 }
 void web_forward_key(int id, guint sym, int code, int down) {
     input_id = id;
