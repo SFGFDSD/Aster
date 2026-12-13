@@ -178,6 +178,7 @@ void init_settings(void) {
             fclose(v);
         }
     }
+    cfg.reserved_input = 0; /* Keep the length and offsets of Prefs v905. */
     cfg.home[511] = cfg.custom[511] = 0;
     cfg.density = hw.width >= 1100 && hw.height >= 770 ? CLAMP(cfg.density, 0, 2) : 0;
     cfg.zoom = CLAMP(cfg.zoom, 50, 200);
@@ -226,7 +227,7 @@ static void row(int x, int y, int w, const char *name, const char *v, int a, int
     rect(x + 9, y + 40, w - 18, 1, 0, LINE, .68);
 }
 static int *flags[] = {&cfg.light,    &cfg.top,     &cfg.snap,     &cfg.peek,     &cfg.dbl,      &cfg.hidden,
-                       &cfg.show_ext, &cfg.thumb,   &cfg.ime,      &cfg.invert,   &cfg.military, &cfg.fit,
+                       &cfg.show_ext, &cfg.thumb,   NULL,      &cfg.invert,   &cfg.military, &cfg.fit,
                        &cfg.restore,  &cfg.history, &cfg.bar,      &cfg.openhtml, &cfg.block,    &cfg.recent,
                        &cfg.quick,    &cfg.clock,   &cfg.download, &cfg.reduce,   &cfg.sticky,   &cfg.days,
                        &cfg.search,   &cfg.compact};
@@ -365,7 +366,7 @@ void paint_settings(Win *win) {
     int ri = 0;
     const char *hint[] = {"深色浅色壁纸主题字圆角缩放",
                           "图标网格隐藏任务栏贴靠桌面时钟",
-                          "文件扩展名缩略图鼠标滚轮拼音输入法",
+                          "文件扩展名缩略图鼠标滚轮输入键盘英文复制粘贴",
                           "日历网络时钟音量声音内存设备",
                           "磁盘容量清理回收站",
                           "下载历史收藏搜索主页标签权限",
@@ -386,7 +387,7 @@ void paint_settings(Win *win) {
     if (!ri)
         label("无匹配结果", X + 21, Y + 89, 150, 13, 0, DIM, -1);
     if (H > 475)
-        label("ASTER   /   0.9", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
+        label("ASTER  /  dev.2", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
     int x = X + 213, y = Y + 73, w = W - 245;
     char b[210];
     label(sections[pg], x, Y + 34, w, 23, 1, INK, -1);
@@ -467,7 +468,7 @@ void paint_settings(Win *win) {
         TOG(3, "显示扩展名", 6);
         TOG(4, "按需加载缩略图", 7);
         ROW(5, "HTML 默认打开方式", cfg.openhtml ? "编辑源码" : "浏览器", S_TOGGLE, 15);
-        TOG(6, "中文拼音    Ctrl + 空格", 8);
+        ROW(6, "键盘布局", "美式英文  /  US", 0, 0);
         TOG(7, "反向滚动", 9);
         FMT(b, "每格 %d 步", cfg.scroll);
         ROW(8, "滚动幅度", b, S_STEP, 0);
@@ -499,7 +500,7 @@ void paint_settings(Win *win) {
         ROW(6, "内存已用 / 可管理", b, 0, 0);
         FMT(b, "%d / %d / %d", hw.processes, hw.tasks, hw.descriptors);
         ROW(7, "进程 / 任务 / 描述符", b, 0, 0);
-        ROW(8, "键鼠", "PS/2     US + 中文拼音", 0, 0);
+        ROW(8, "键鼠", "PS/2     US", 0, 0);
         ROW(9, "系统时区", "Asia / Shanghai", 0, 0);
     } else if (pg == 4)
         storage(x, y, w);
@@ -545,7 +546,7 @@ void paint_settings(Win *win) {
         }
     } else {
         logo(x + 36, y + 45, 49, ACCENT);
-        label("Aster  0.9    /    折芒", x + 82, y + 31, w - 95, 23, 1, INK, -1);
+        label("Aster  0.9.0-dev.2    /    折芒", x + 82, y + 31, w - 95, 23, 1, INK, -1);
         FMT(b, "自研 x86-64 内核   ·   WebKitGTK %u.%u.%u", webkit_get_major_version(),
             webkit_get_minor_version(), webkit_get_micro_version());
         label(b, x + 82, y + 64, w - 95, 13, 0, DIM, -1);
@@ -561,7 +562,7 @@ void paint_quick(int x, int y) {
     label("快捷控制", x + 21, y + 30, 180, 17, 1, INK, -1);
     tool(LAUNCH, STATUS, 8, x + 292, y + 13, 39, 0);
     button(S_THEME, !cfg.light, cfg.light ? "切至深色" : "切至浅色", x + 20, y + 64, 143, 41, 1);
-    button(LANG, 0, cfg.ime ? "中文拼音" : "英文键盘", x + 173, y + 64, 157, 41, 0);
+    button(LAUNCH, HELPICON, "键盘速查", x + 173, y + 64, 157, 41, 0);
     if (hw.pcm) {
         tool(S_STEP, 1, hw.volume ? 12 : 13, x + 12, y + 130, 35, 0);
         range(S_VOLUME, x + 56, y + 128, 223, cfg.volume, 100);
@@ -612,7 +613,7 @@ void settings_mouse(int a, int k) {
             pick_editor(NULL);
             break;
         case S_TOGGLE:
-            if (k < 0 || k >= COUNT(flags))
+            if (k < 0 || k >= COUNT(flags) || !flags[k])
                 return;
             *flags[k] = !*flags[k];
             if (k == 1)
@@ -623,8 +624,6 @@ void settings_mouse(int a, int k) {
                 }
             if (k == 11)
                 update_wall();
-            if (k == 8)
-                reset_ime();
             if (k == 16)
                 popup_apply();
             if (k == 14)
@@ -808,7 +807,6 @@ void settings_mouse(int a, int k) {
                 cfg.show_ext = v.show_ext;
                 cfg.hidden = v.hidden;
                 cfg.thumb = v.thumb;
-                cfg.ime = v.ime;
                 cfg.openhtml = v.openhtml;
                 cfg.speed = v.speed;
                 cfg.scroll = v.scroll;
@@ -836,7 +834,6 @@ void settings_mouse(int a, int k) {
                 cfg.compact = v.compact;
                 cfg.search = v.search;
             }
-            reset_ime();
             popup_apply();
             syscall(AS_VOLUME, cfg.volume);
             syscall(AS_POINTER, cfg.speed);

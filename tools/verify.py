@@ -193,9 +193,7 @@ def inspect(img, clean=False, destination=None, vm=None, system=None):
             check(not any(p.startswith(DOCS) for p in lookup), "document in system tree")
             check(entry("/system/ThirdParty.txt")[1] > 10000, "third-party notices missing")
             if tag == b"ASTERFS3":
-                check(
-                    len(read("/system/pinyin.tsv").decode("utf8").splitlines()) >= 400, "pinyin table"
-                )
+                check(b"/system/pinyin.tsv" not in lookup, "unexpected legacy input table in a dev.2 image")
                 for wallpaper in ("Inlet", "Sirocco", "Cobalt", "Pearl", "Moss", "Tide"):
                     for sub in ("media", "previews"):
                         pos, size = entry("/system/" + sub + "/" + wallpaper + ".png")

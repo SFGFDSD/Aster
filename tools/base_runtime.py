@@ -54,13 +54,10 @@ def update(w):
             im.convert("RGB").resize((240, 150), Image.Resampling.LANCZOS).save(
                 a / "previews" / (name + ".png")
             )
-    shutil.copyfile(here / "artwork/pinyin.tsv", a / "pinyin.tsv")
     import lzma
 
     (a / "ThirdParty.txt").write_bytes(
         lzma.decompress((here / "third-party/NOTICES.txt.xz").read_bytes())
-        + b"\n\nPinyin data derived from Unicode Unihan 17:\n"
-        + (here / "third-party/Unicode-LICENSE.txt").read_bytes()
     )
 
 

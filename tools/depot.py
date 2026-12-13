@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the 0.9 reference source depot, or optionally collect it into a NEW
 folder. No archive extraction, build, uploads or execution of downloaded files.
-'check' is offline. 'fetch' downloads ~621 MB and requires explicit consent.
+'check' is offline. 'fetch' downloads ~612 MB and requires explicit consent.
 'signed' ALSO verifies the historical Debian InRelease -> Sources -> files
 chain with a local distribution keyring and sqv. It does not certify individual
 uploader signatures, licensing, the binary build or the two non-indexed inputs.
@@ -14,7 +14,7 @@ from provenance import PINNED, T, read, inventory, digest, audit
 from prism import check
 
 KEYRING = Path("/usr/share/keyrings/debian-archive-keyring.pgp")
-LOCK = "e1ba5ac7f0696360f5b515ce1b908d8635d23eb122311c6cc786cf1d5b9c8561"
+LOCK = "194f190cfab66b4c8e899b7bf2c52ecb50450b51130b521ed8f5acd8d5ac5ab9"
 INDEXLOCK = "c537d7f5631bbdc3efd2683fe7396334f1e61782a6e694b3800c8f5ff087f3f3"
 
 
@@ -33,7 +33,7 @@ def load(name, expected):
         )
         check(
             url.scheme == "https"
-            and url.netloc in ("deb.debian.org", "www.unicode.org")
+            and url.netloc == "deb.debian.org"
             and not url.query
             and not url.fragment
             and ".." not in url.path,
@@ -46,7 +46,7 @@ def load(name, expected):
 def lock():
     rows = load("archive.tsv", LOCK)
     check(
-        len(rows) == 369 and sum(int(r["bytes"]) for r in rows.values()) == 620527251, "wrong extent"
+        len(rows) == 368 and sum(int(r["bytes"]) for r in rows.values()) == 612008734, "wrong extent"
     )
     return rows
 
@@ -135,7 +135,7 @@ def signed(index, rows, keyring):
         "parts. Historical snapshot, NOT a current update feed.",
     )
     print(
-        "Not covered by Debian signature: upstream softpipe source and Unihan.zip; checked against project SHA-256."
+        "Not covered by Debian signature: upstream softpipe source; checked against project SHA-256."
     )
 
 

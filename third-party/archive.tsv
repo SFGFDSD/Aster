@@ -1,5 +1,4 @@
 source	version	sha256	bytes	file	url
-Unihan	17.0.0	f7a48b2b545acfaa77b2d607ae28747404ce02baefee16396c5d2d7a8ef34b5e	8518517	Unihan.zip	https://www.unicode.org/Public/17.0.0/ucd/Unihan.zip
 abseil	20240722.0-4	dca57312b567c2188d2c9d4bde57043052f05ec5557df03b3dd510ecc94ceec0	11020	abseil_20240722.0-4.debian.tar.xz	https://deb.debian.org/debian/pool/main/a/abseil/abseil_20240722.0-4.debian.tar.xz
 abseil	20240722.0-4	d127496fe53d7dd0e6770c6eb3f873187fcb76e67fee68c4c8da745b41b7bbc6	1893	abseil_20240722.0-4.dsc	https://deb.debian.org/debian/pool/main/a/abseil/abseil_20240722.0-4.dsc
 abseil	20240722.0-4	df6d1f5ef540725f3851201176a60486aab332410788465c9877910bb471c34a	2242710	abseil_20240722.0.orig.tar.gz	https://deb.debian.org/debian/pool/main/a/abseil/abseil_20240722.0.orig.tar.gz

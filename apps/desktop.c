@@ -40,8 +40,6 @@ void toast(const char *s) {
     dirty = 1;
 }
 void pick_editor(Editor *e) {
-    if (editing != e)
-        reset_ime();
     editing = e;
     dirty = 1;
 }
@@ -285,7 +283,6 @@ void active_win(int id) {
     deskkeys = showdesk = 0;
     menu = peek = 0;
     pick_editor(NULL);
-    reset_ime();
     if (webwin(id)) {
         web_size(id);
         web_focus(id);
@@ -329,7 +326,6 @@ static void minimise(int id) {
     windows[id].visible = 0;
     pick_editor(NULL);
     menu = 0;
-    reset_ime();
     dirty = 1;
 }
 void close_win(int id) {
@@ -418,7 +414,6 @@ void dismiss(void) {
     dlg.action = 0;
     menu = 0;
     pick_editor(NULL);
-    reset_ime();
     dirty = 1;
 }
 void ask(int id, int a, int k, const char *title, const char *note, const char *ok) {
@@ -550,12 +545,12 @@ static void panel(void) {
                            "F4   放映室         F5   刷新            F6   设置",
                            "F7   照片             F8   哔哩哔哩      F9   媒体诊断",
                            "F10   帮助          F11   全屏           F12   显示桌面",
-                           "Ctrl + 空格    拼音 / 英文       Ctrl + B    星板",
+                           "左键拖选文字    ·    Shift + 方向键   扩展选区",
                            "Alt + Tab    切换窗口           Alt + F4    关闭",
                            "Ctrl + T   新标签          Ctrl + Shift + T   恢复标签",
                            "Ctrl + D   收藏             Ctrl + H / J   历史 / 下载",
                            "Ctrl + Shift + N   新文件夹       Ctrl + F2   重命名",
-                           "Ctrl + C / X / V   文件剪贴板       Ctrl + S   保存",
+                           "Ctrl + C / X / V   复制、剪切、粘贴     Ctrl + S   保存",
                            "Esc   取消操作    ·    右 Ctrl   释放虚拟机输入"};
         for (int i = 0; i < COUNT(s); i++)
             label(s[i], x + 27, y + 82 + 31 * i, 464, 14, 0, i % 2 ? DIM : INK, -1);
@@ -717,8 +712,7 @@ static void rail(void) {
         tool(SWITCHER, 0, 8, end + 2, y + 7, 40, 0);
     x = MW() - 265;
     rect(x, y + 14, 1, 26, 0, LINE, 1);
-    label(cfg.ime ? "中" : "EN", x + 10, y + 27, 35, 13, 1, ACCENT, 0);
-    add_hit(LANG, 0, x + 5, y + 5, 45, 44);
+    label(caps ? "ABC" : "abc", x + 10, y + 27, 35, 13, 1, caps ? ACCENT : DIM, 0);
     glyph(14, x + 66, y + 27, DIM);
     dot(x + 73, y + 21, 3, hw.ip ? 0x42cc93 : DANGER, 1);
     glyph(hw.pcm && hw.volume ? 12 : 13, x + 104, y + 26, INK);
@@ -739,7 +733,6 @@ static const char *hint(Region q) {
     switch (q.a) {
         case STARTER: return "应用与搜索";
         case FAST: return "声音、网络与快捷控制";
-        case LANG: return "中文 / 英文   Ctrl + 空格";
         case TASK: return inner(q.k) ? windows[q.k].title : NULL;
         case LAUNCH: return q.k >= 0 && q.k < ICON_N ? names[q.k] : NULL;
         case SITE_RUN: return q.k >= 0 && q.k < APPCAP ? sites[q.k].name : NULL;
@@ -773,8 +766,7 @@ static const char *hint(Region q) {
     }
 }
 static void paint_hint(void) {
-    if (!tip || menu || dlg.action || fullpage >= 0 || *notice || hoverpeek || buttons || editing ||
-        composing())
+    if (!tip || menu || dlg.action || fullpage >= 0 || *notice || hoverpeek || buttons || editing)
         return;
     Region q = target();
     const char *s = hint(q);
@@ -792,7 +784,7 @@ static void frame(void) {
     if (!dirty && !page)
         return;
     if (!dirty && !tip && webwin(id) && page == (1 << id) && !menu && !dlg.action && !*notice && !peek &&
-        !dragging && !composing() && !files_jobs()) {
+        !dragging && !files_jobs()) {
         Tab *t = view_for(id);
         Box b = wb(id);
         if (!web_overlay(id) && t && t->ready && !t->error && !t->home && b.w == t->w && b.h == t->h) {
@@ -844,7 +836,6 @@ static void frame(void) {
     overlay = nregions;
     paint_hint();
     panel();
-    paint_ime();
     if (*notice) {
         int w = MIN(measure(notice, 14, 1) + 44, MW() - 50), y = HOME_Y + AVH - 59;
         rect((MW() - w) / 2, y, w, 40, 8, 0x07141b, .97);
@@ -970,12 +961,6 @@ void act(int id, int a, int k) {
                 break;
             }
             syscall(AS_POWER, k, 1);
-            break;
-        case LANG:
-            cfg.ime = !cfg.ime;
-            reset_ime();
-            save_settings();
-            toast(cfg.ime ? "中文拼音 · 空格选字，- / = 翻页" : "英文输入");
             break;
         case OK: {
             int op = dlg.action, win = dlg.id, n = dlg.k;
@@ -1165,7 +1150,6 @@ static void input(Event *e) {
             if (i == DESK) {
                 deskkeys = 1;
                 pick_editor(NULL);
-                reset_ime();
             } else if (inner(i)) {
                 deskkeys = 0;
                 if (i != front())
@@ -1197,7 +1181,6 @@ static void input(Event *e) {
         }
         if (q.a == W_PAGE) {
             pick_editor(NULL);
-            reset_ime();
             heldweb = i;
             web_mouse(i, e);
             down.a = 0;
@@ -1266,7 +1249,7 @@ static void cycle(void) {
     if (j >= 0)
         active_win(j);
 }
-void key_to_field(guint sym, int code) {
+static void key_to_field(guint sym, int code) {
     int id = key_target();
     /* Plain web keystrokes cause WebKit damage later. Repainting the entire
   * desktop here for every character used to starve the keyboard IPC queue. */
@@ -1316,29 +1299,28 @@ static void keyboard(Event *e) {
     hint_at = 0;
     int code = e->code, on = e->down;
     last_time = e->ms;
-    if (code == 29 || code == 157)
-        ctrl = on;
-    if (code == 42 || code == 54)
-        shift = on;
-    if (code == 56 || code == 184)
-        alt = on;
-    if (code == 58 && on)
+    /* Track the two sides independently. Modifier release belongs to the
+     * keyboard, not to the window that currently has focus. */
+    static unsigned char held[256];
+    if ((unsigned)code >= COUNT(held))
+        return;
+    if (code == 58 && on && !held[code]) {
         caps = !caps;
+        dirty = 1;
+    }
+    held[code] = !!on;
+    ctrl = held[29] || held[157];
+    shift = held[42] || held[54];
+    alt = held[56] || held[184];
     modifiers = (ctrl ? GDK_CONTROL_MASK : 0) | (shift ? GDK_SHIFT_MASK : 0) | (alt ? GDK_MOD1_MASK : 0) |
                 (caps ? GDK_LOCK_MASK : 0);
     guint sym = aster_symbol(code, shift, caps);
     int id = key_target();
     if (!on) {
-        if (!menu && !dlg.action && webwin(id) && !editing && sym && !composing())
+        if (!menu && !dlg.action && webwin(id) && !editing && sym)
             web_key(id, sym, code, 0);
         return;
     }
-    if (ctrl && code == 57) {
-        act(-1, LANG, 0);
-        return;
-    }
-    if (cfg.ime && !ctrl && !alt && ime_press(sym))
-        return;
     if (sym == GDK_KEY_Escape) {
         if (files_jobs() && !dlg.action && !menu) {
             zip_cancel();
@@ -1422,7 +1404,7 @@ static void keyboard(Event *e) {
         fullscreen(fullpage < 0);
         return;
     }
-    if (ctrl && code == 48) {
+    if (ctrl && code == 48 && !webwin(id)) {
         dismiss();
         launch(BOARD);
         return;
@@ -1508,7 +1490,7 @@ int main(void) {
         toast(hw.fs_health == 1 ? "使用可读的一代 · 只读保护，先备份再离线恢复"
                                 : "个人卷异常，已锁定写入，请从副本恢复");
     run(NULL);
-    fprintf(stderr, "[Aster] desktop ready %dx%d · 0.9 Fold\n", MW(), MH());
+    fprintf(stderr, "[Aster] desktop ready %dx%d · 0.9.0-dev.2 Fold\n", MW(), MH());
     g_timeout_add(13, run, NULL);
     gtk_main();
     return 0;

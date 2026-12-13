@@ -108,7 +108,7 @@ typedef struct {
 } Theme;
 typedef struct {
     int version, light, accent, round, wall, top, military, dbl, volume, show_ext, hidden, thumb, view, grid,
-        snap, peek, speed, scroll, invert, ime, days, search, restore, zoom, scale, compact, fit, engine,
+        snap, peek, speed, scroll, invert, reserved_input, days, search, restore, zoom, scale, compact, fit, engine,
         history, density, bar, block, download, hide[3], cw[4], co[4], sort, reverse, quick, recent, openhtml,
         clock, reduce, sticky;
     char custom[512], home[512];
@@ -222,7 +222,7 @@ enum {
     POWERNOW,
     HELP,
     DESKSHOW,
-    LANG,
+    TEXT_CMD,
     FAST,
     EDIT_DLG,
     OK,
@@ -509,11 +509,6 @@ void paint_settings(Win *);
 void settings(int page);
 void paint_calendar(int, int);
 void paint_quick(int, int);
-void reset_ime(void);
-int ime_press(guint);
-void paint_ime(void);
-int composing(void);
-void key_to_field(guint, int);
 int display_start(int, int);
 guint aster_symbol(int, int, int);
 guint aster_keycode(int);

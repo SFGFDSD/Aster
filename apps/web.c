@@ -7,7 +7,7 @@ static int refresh_ui, pending_probe, sequence;
 static gint64 last_probe, typing;
 /* WebKit serialises keyboard events one at a time, separately from pointer
  * events. Do not dispatch a click past a backlog of keystrokes. After each
- * physical transition (or IME commit), wait for a non-mutating editing query
+ * physical transition, wait for a non-mutating editing query
  * to make a round trip to the same page. This neither reads the selection nor
  * executes Copy. GTK, transfers, timers and rendering continue asynchronously.
  * A tardy callback from an old view cannot release a newer fence. */

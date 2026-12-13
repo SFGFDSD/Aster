@@ -2,7 +2,7 @@
 """Match every non-directory in the reference volume to the component list.
 --plan creates an offline source acquisition checklist. --audit DIR expects
 flat Debian source packages (*.dsc and all referenced parts) in DIR, plus
-the original Mesa tarball and Unihan.zip. No download, extraction or execution.
+the original Mesa tarball. No download, extraction or execution.
 Authenticating the .dsc signatures and reviewing license terms are separate.
 """
 
@@ -15,7 +15,6 @@ R = Path(__file__).resolve().parents[1]
 T = R / "third-party"
 PINNED = {
     "mesa_22.3.6.orig.tar.gz": "737cb8e5d380ce1a0ad01fb8b74db7f27303435c353e753d2302e8cf3927bad2",
-    "Unihan.zip": "f7a48b2b545acfaa77b2d607ae28747404ce02baefee16396c5d2d7a8ef34b5e",
 }
 LW = "lwip_2.2.1+dfsg1.orig.tar.xz"
 
@@ -65,7 +64,6 @@ def inventory(disk):
         b"APPLICATION RUNTIME NOTICES" in lzma.decompress((T / "NOTICES.txt.xz").read_bytes()),
         "notices archive",
     )
-    check((T / "Unicode-LICENSE.txt").stat().st_size > 1000, "Unicode terms")
     sources = {}
     for t in table:
         k = t["source"], t["source_version"]
@@ -95,8 +93,6 @@ def plan(path, src):
             how = "apt-get source --download-only " + pkg + "=" + ver
             if pkg == "mesa":
                 how = "fetch mesa_22.3.6.orig.tar.gz and verify SHA256"
-            if pkg == "Unihan":
-                how = "fetch Unihan.zip and verify SHA256"
             w.writerow([pkg, ver, how, link])
     print("Checklist only, not the actual source files:", path)
 
@@ -130,7 +126,7 @@ def dsc(path):
 
 def audit(folder, sources):
     check(folder.is_dir() and not folder.is_symlink(), "need a source depot")
-    want = set(sources) - {("mesa", "22.3.6"), ("Unihan", "17.0.0")}
+    want = set(sources) - {("mesa", "22.3.6")}
     missing = []
     seen = set()
     for name, expected in PINNED.items():
