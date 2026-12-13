@@ -249,9 +249,31 @@ static WebKitWebContext *context_for(int id) {
         chrome[id].ctx = make_context(windows[id].app);
     return chrome[id].ctx;
 }
+/* Broadway emits size-changed when the mode of its one monitor changes.
+ * The GTK 3 ScreenManager in our WebKitGTK 2.54 uses monitor lifetimes, not
+ * geometry notifications, to send new ScreenProperties to WebProcesses.
+ * Re-enumerate just our virtual monitor on that signal. This also updates
+ * running pages, without script injection, page reload or an ID leak. */
+static void new_geometry(GdkScreen *s, gpointer unused) {
+    GdkDisplay *display = gdk_screen_get_display(s);
+    if (gdk_display_get_n_monitors(display) != 1)
+        return;
+    GdkMonitor *m = gdk_display_get_monitor(display, 0);
+    if (!m)
+        return;
+    GdkRectangle rect;
+    gdk_monitor_get_geometry(m, &rect);
+    if (diagnostics)
+        fprintf(stderr, "[screen] monitor=%dx%d\n", rect.width, rect.height);
+    g_object_ref(m);
+    g_signal_emit_by_name(display, "monitor-removed", m);
+    g_signal_emit_by_name(display, "monitor-added", m);
+    g_object_unref(m);
+}
 void web_boot(void) {
     g_object_set(gtk_settings_get_default(), "gtk-xft-dpi", 98304, "gtk-enable-animations", FALSE, NULL);
     gdk_screen_set_resolution(gdk_screen_get_default(), 96);
+    g_signal_connect_after(gdk_screen_get_default(), "size-changed", G_CALLBACK(new_geometry), NULL);
     library_load();
     fprintf(stderr, "[Aster] WebKitGTK %d.%d.%d, local scheme, GStreamer -> AC97\n",
             webkit_get_major_version(), webkit_get_minor_version(), webkit_get_micro_version());

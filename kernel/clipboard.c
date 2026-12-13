@@ -97,6 +97,13 @@ static void stop(int error) {
     if (error)
         ++bridge.text_error;
 }
+/* Only retire mirrored host text. The desktop keeps any newer local copy. */
+static void invalidate_import(void) {
+    if (received)
+        memset(inbox, 0, received);
+    received = 0;
+    ++bridge.text_clear;
+}
 static void completed(void) {
     int rc = action.result;
     if (busy == CONNECT) {
@@ -114,6 +121,8 @@ static void completed(void) {
         ++bridge.text_error;
         if (busy == OFFER)
             published = 0;
+        if (busy == FETCH && copy_serial == read_serial)
+            invalidate_import();
         logk("[text] operation=%d refused status=%d\n", busy, rc);
     } else if (enabled && busy == FETCH && copy_serial == read_serial) {
         unsigned n = action.call.params[2].value;
@@ -121,8 +130,10 @@ static void completed(void) {
             memcpy(inbox, wire, n);
             received = n;
             ++bridge.text_in;
-        } else
+        } else {
+            invalidate_import();
             ++bridge.text_error;
+        }
     } else if (busy == OFFER && enabled)
         published = 1;
     else if (busy == SUPPLY && enabled)
@@ -148,7 +159,8 @@ static void message(void) {
                 read_serial = copy_serial;
                 busy = FETCH;
                 call(&action, FETCH, 3, UNICODE, sizeof wire);
-            }
+            } else
+                invalidate_import();
         }
     } else if (op == WANT_DATA && (mask & UNICODE) && published && sending) {
         memcpy(reply, latest, sending);
@@ -236,7 +248,10 @@ i64 shared_text(u64 command, u64 data, u64 bytes) {
         memcpy(latest, (void *)data, bytes);
         sending = bytes;
         ++copy_serial;
-        received = 0;
+        if (received) {
+            memset(inbox, 0, received);
+            received = 0;
+        }
         announce = 1;
         shared_tick();
         return 0;

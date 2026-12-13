@@ -130,6 +130,8 @@ void host_poll(void) {
         delivered = host_info.text_in;
         return;
     }
+    if (last.text_clear != host_info.text_clear)
+        forget_import();
     if (awaiting_copy) {
         /* Reuse the browser's same-view editing fence, not an arbitrary timer. */
         if (web_input_wait())

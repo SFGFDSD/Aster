@@ -47,7 +47,7 @@ enum { TEXT_OFF, TEXT_OPENING, TEXT_READY, TEXT_ERROR };
 #define HOST_TEXT_BYTES (128u * 1024u) /* UTF-16LE including the final zero */
 typedef struct {
     unsigned flags, video_bytes, hint_w, hint_h, hint_serial;
-    unsigned text_state, text_in, text_out, text_error;
+    unsigned text_state, text_in, text_out, text_error, text_clear;
 } HostLink;
 typedef struct {
     int width, height, x, y, buttons, ram_total, ram_free;

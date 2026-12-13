@@ -1,0 +1,27 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>窗沿 · 本地测试页</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#102031;color:#f2f5f0;font:16px/1.5 sans-serif;border:6px solid #afefcf;min-height:100vh}
+main{padding:36px 5vw}header{font-weight:bold;color:#a6eacc;letter-spacing:1px;font-size:14px}h1{font: bold clamp(26px,4vw,64px)/1.15 sans-serif;margin:20px 0 8px}
+section {display:flex;gap:40px;align-items:flex-start} section>*{flex:1} p{color:#b6c7d6;margin:8px 0 20px}textarea{display:block;font:20px/1.5 sans-serif;width:100%;height:152px;background:#23384c;color:white;resize:none;border:2px solid #57778c;border-radius:6px;padding:18px;outline:none}textarea:focus{border-color:#fed185}button{color:#102031;background:#fed185;font:bold 14px sans-serif;cursor:pointer;border:none;border-radius:6px;padding:12px 24px;margin-top:18px}
+ol{margin:0;padding-left:28px;line-height:1.6;font:16px/1.6 monospace;font-variant-numeric:tabular-nums}small{color:#afefcf}
+@media(max-width:820px){section{display:block}section div+div{margin-top:16px}main{padding:20px 5vw}}
+</style>
+<main>
+<header>ASTER　 /　 窗沿　　 纯本地 · 仅使用测试文字</header>
+<h1 id="span">视口</h1><p id="screenInfo"></p>
+<section><div><textarea spellcheck="false" autofocus placeholder="在此手动粘贴测试文字。不要使用密码。"></textarea>
+<button id="download">导出尺寸记录</button><p>只导出尺寸，不含上面的文字。关闭页面即清空。</p></div>
+<div><small>网页实测　 /　 最近的视口宽高 · 屏幕宽高</small><ol id="hist"></ol></div></section></main>
+<script>
+const rows=[];function measure(){
+ const dims=innerWidth+'x'+innerHeight,desk=screen.width+'x'+screen.height;
+ document.querySelector('#span').textContent=dims.replace('x',' × ');
+ document.querySelector('#screenInfo').textContent='网页视口 / CSS 像素　　　屏幕 '+desk+'　　　设备像素比 '+devicePixelRatio;
+ const r=dims+'   '+desk;if(rows[rows.length-1]!==r) rows.push(r);
+ const list=document.querySelector('#hist');list.replaceChildren();for(const l of rows.slice(-8)){const i=document.createElement('li');i.textContent=l;list.appendChild(i)}
+}
+addEventListener('load',measure);addEventListener('resize',measure);setInterval(measure,1000);
+document.querySelector('#download').onclick=()=>{measure();const a=document.createElement('a');const link=URL.createObjectURL(new Blob([rows.join('\n')+'\n'],{type:'text/plain'}));a.href=link;a.download='Viewport.txt';a.click();setTimeout(()=>URL.revokeObjectURL(link),9000)}
+</script></html>

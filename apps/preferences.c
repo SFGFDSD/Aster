@@ -29,8 +29,8 @@ static Config defaults = {.version = 905,
 static int pg, mon_offset;
 static Editor find;
 static cairo_surface_t *pre[6];
-static char *sections[] = {"外观",     "桌面与窗口", "文件与输入", "时间与设备",
-                           "存储空间", "浏览偏好",   "网页应用",   "恢复与关于", "显示与主机"};
+static char *sections[] = {"外观",     "桌面与窗口", "文件与输入", "时间与设备", "存储空间",
+                           "浏览偏好", "网页应用",   "恢复与关于", "显示与主机"};
 static int areas[] = {PHOTO, DESKICON, FILES, HELPICON, TRASH, WEB, APPICON, STATUS, WORLD};
 int commit(void) {
     return syscall(SYS_sync) == 0;
@@ -445,7 +445,10 @@ void paint_settings(Win *win) {
         ROW(2, "自选图片", cfg.wall == 6 ? base(cfg.custom) : "从文件选择…", S_PICK, 0);
         ROW(3, "壁纸布局", cfg.fit ? "完整适应" : "裁切填充", S_TOGGLE, 11);
         button(S_FONTS, 0, cfg.scale ? "字号 · 较大" : "字号 · 标准", x, y + 172, w / 2 - 6, 32, 0);
-        FMT(b, "界面缩放 · %d%%", 100 + density() * 10);
+        if (cfg.density != density())
+            FMT(b, "暂用 100%% · 已存 %d%%", 100 + cfg.density * 10);
+        else
+            FMT(b, "界面缩放 · %d%%", 100 + density() * 10);
         button(S_DENSITY, 0, b, x + w / 2 + 5, y + 172, w / 2 - 5, 32, 0);
     } else if (pg == 1) {
         TOG(0, "任务栏贴顶", 1);
@@ -484,9 +487,13 @@ void paint_settings(Win *win) {
         TOG(7, "反向滚动", 9);
         FMT(b, "每格 %d 步", cfg.scroll);
         ROW(8, "滚动幅度", b, S_STEP, 0);
-        FMT(b, "PS/2 速度  %d%%", cfg.speed);
-        label(b, x + 10, y + 401, 170, 13, 0, INK, -1);
-        range(S_SPEED, x + 161, y + 382, w - 177, cfg.speed - 40, 160);
+        if (host_info.flags & LINK_ABS)
+            ROW(9, "集成指针速度", "由主机控制", 0, 0);
+        else {
+            FMT(b, "PS/2 速度  %d%%", cfg.speed);
+            label(b, x + 10, y + 401, 170, 13, 0, INK, -1);
+            range(S_SPEED, x + 161, y + 382, w - 177, cfg.speed - 40, 160);
+        }
     } else if (pg == 3) {
         char t[96];
         display_time(t, sizeof t, time(NULL), 0);

@@ -140,8 +140,9 @@ static void reflow(int reload) {
         Win *w = windows + i;
         if (!w->live)
             continue;
-        Box b = w->full ? (Box){0, HOME_Y, MW(), AVH}
-                : w->dock ? dock_box(w->dock) : (Box){w->x, w->y, w->w, w->h};
+        Box b = w->full   ? (Box){0, HOME_Y, MW(), AVH}
+                : w->dock ? dock_box(w->dock)
+                          : (Box){w->x, w->y, w->w, w->h};
         geometry(i, b);
         if (webwin(i))
             web_size(i);
@@ -478,9 +479,10 @@ static void panel(void) {
                            "Ctrl + D    收藏           Ctrl + Shift + A    添加为应用",
                            "Ctrl + Shift + N   新文件夹       Ctrl + F2   重命名",
                            "Ctrl + C / X / V   复制、剪切、粘贴     Ctrl + S   保存",
-                           "Esc   取消操作    ·    右 Ctrl   释放虚拟机输入"};
+                           "Ctrl + Alt + D   显示与主机     Ctrl + Alt + 0   恢复分辨率",
+                           "Esc   取消    ·    仅在被捕获时用主机键释放鼠标"};
         for (int i = 0; i < COUNT(s); i++)
-            label(s[i], x + 27, y + 82 + 31 * i, 464, 14, 0, i % 2 ? DIM : INK, -1);
+            label(s[i], x + 27, y + 78 + 29 * i, 464, 14, 0, i % 2 ? DIM : INK, -1);
         button(CANCEL, 0, "知道了", x + 383, y + 425, 110, 39, 1);
     }
 }
@@ -1212,8 +1214,10 @@ static void input(Event *e) {
                     windows[id].saved = startbox;
                     geometry(id, snapbox);
                     windows[id].full = snap == 1;
-                    windows[id].dock = snap == 1 ? 0 : (snapbox.x ? 2 : 1) |
-                        (snapbox.y > HOME_Y ? 8 : snapbox.h < AVH ? 4 : 0);
+                    windows[id].dock = snap == 1 ? 0
+                                                 : (snapbox.x ? 2 : 1) | (snapbox.y > HOME_Y ? 8
+                                                                          : snapbox.h < AVH  ? 4
+                                                                                             : 0);
                 }
                 if (webwin(id))
                     web_size(id);
@@ -1367,16 +1371,18 @@ static void keyboard(Event *e) {
         pick_editor(NULL);
         return;
     }
+    if (alt && ctrl && code == 11) {
+        /* Even an open dialog should not prevent recovery or lose its input. */
+        host_action(S_RESOLUTION, 1);
+        return;
+    }
     if (dlg.action) {
         key_to_field(sym, code);
         return;
     }
-    if (alt && ctrl && (code == 32 || code == 11)) {
+    if (alt && ctrl && code == 32) {
         dismiss();
-        if (code == 32)
-            settings(8); /* Ctrl+Alt+D */
-        else
-            host_action(S_RESOLUTION, 1); /* recovery: Ctrl+Alt+0 */
+        settings(8); /* Ctrl+Alt+D */
         return;
     }
     if (alt && code == 15) {
