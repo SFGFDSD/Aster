@@ -24,6 +24,16 @@ static IConsole *console;
 static IKeyboard *keys;
 static IMouse *mouse;
 static IDisplay *display;
+/* Delays and the overall test budget must use the same clock. Host
+ * wall-clock steps must not unexpectedly power down a disposable run. */
+static time_t seconds_now(void) {
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t) != 0) {
+        perror("clock_gettime");
+        exit(2);
+    }
+    return t.tv_sec;
+}
 static void events(unsigned ms) {
     struct timespec a, b;
     clock_gettime(CLOCK_MONOTONIC, &a);
@@ -146,8 +156,8 @@ int main(int argc, char **argv) {
     CHECK(IConsole_GetDisplay(console, &display));
     FILE *instructions = fopen("commands", "r");
     unsigned step = 0;
-    time_t start = time(NULL);
-    while (instructions && time(NULL) - start < 1800) {
+    time_t start = seconds_now();
+    while (instructions && seconds_now() - start < 1800) {
         PRUint32 state;
         events(26);
         IEvent *ev = NULL;
@@ -178,7 +188,7 @@ int main(int argc, char **argv) {
         }
         if (sscanf(line, " %c%d%d%d%d", &kind, &a, &b, &c, &d) < 1)
             continue;
-        printf("@%lds %s", time(NULL) - start, line);
+        printf("@%lds %s", seconds_now() - start, line);
         switch (kind) {
             case 'a': CHECK(IMouse_PutMouseEventAbsolute(mouse, a, b, d, 0, c)); break;
             case 'r': CHECK(IMouse_PutMouseEvent(mouse, a, b, d, 0, c)); break;
