@@ -52,7 +52,9 @@ def start(img, d, ram, pace):
         u.wait(0.7)
         u.power()
     t = inspect(d / "second/test.vdi")[2]
-    require((t.files[first], t.attrs[first]) == (s.files[first], s.attrs[first]), "first note mutated")
+    require(
+        (t.files[first], t.attrs[first]) == (s.files[first], s.attrs[first]), "first note mutated"
+    )
     print("PASS first.md, direct English, identity and mtime after S5")
 
 
@@ -70,7 +72,8 @@ def echo_frames(root):
     require(sum(a != b for a, b in zip(before, source)) > 500, "no visible change on save")
     require(source == restored, "rendered record changed on cold start; inspect screenshots")
     print(
-        "PASS changed and re-read the same visible card, RGB SHA256", hashlib.sha256(source).hexdigest()
+        "PASS changed and re-read the same visible card, RGB SHA256",
+        hashlib.sha256(source).hexdigest(),
     )
 
 
@@ -83,7 +86,15 @@ def execute(vm, transfer, d, old, ram, pace):
         for n in ("prism", "verify", "transfer", "vm", "catalog", "check_exchange", "carry")
     ] + [
         "docs/" + n
-        for n in ("BASE08.id", "SYSTEM.id", "IMAGE.sha256", "TRANSFER.md", "GUIDE.md", "START.txt")
+        for n in (
+            "BASE08.id",
+            "SYSTEM.id",
+            "IMAGE.sha256",
+            "TRANSFER.md",
+            "GUIDE.md",
+            "START.txt",
+            "FOLD.md",
+        )
     ]:
         require(
             not (transfer / name).is_symlink() and sha(transfer / name) == sha(R / name),
@@ -96,12 +107,18 @@ def execute(vm, transfer, d, old, ram, pace):
         "docs/START.txt",
         "docs/GUIDE.md",
         "docs/TRANSFER.md",
+        "docs/FOLD.md",
     ]:
         require(
             not (vm / name).is_symlink() and sha(vm / name) == sha(R / name),
             "different VM helper: " + name,
         )
 
+    for n in ("Pair.html", "Window.html"):
+        require(
+            not (transfer / n).is_symlink() and sha(transfer / n) == sha(R / "examples" / n),
+            "unexpected test page: " + n,
+        )
     page = transfer / "IndexedDB.html"
     require(
         not page.is_symlink() and sha(page) == sha(R / "examples/IndexedDB.html"),

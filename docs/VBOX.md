@@ -4,19 +4,19 @@
 
 ## 用一台新的、可回退的 VM
 
-1. 确认是 x86-64 主机，VT-x/AMD-V 已启用，VirtualBox 7.x 的驱动和当前宿主内核匹配。完整解压 VM 包。保留一份只读基准。另复制到可写目录，只登记副本。在解压出的 `Aster-dev2` 目录运行 `sha256sum -c SHA256SUMS`，有 Python 时运行 `python3 tools/verify.py --profile --clean --vm Aster.vbox --system SYSTEM.id Aster.vdi`。
+1. 确认是 x86-64 主机，VT-x/AMD-V 已启用，VirtualBox 7.x 的驱动和当前宿主内核匹配。完整解压 VM 包。保留一份只读基准。另复制到可写目录，只登记副本。在解压出的 `Aster-0.10.0` 目录运行 `sha256sum -c SHA256SUMS`，有 Python 时运行 `python3 tools/verify.py --profile --clean --vm Aster.vbox --system SYSTEM.id Aster.vdi`。
 2. 打开 VirtualBox 管理器 → 添加（不是导入 OVA）→ `Aster.vbox`。不要附加第二个系统盘，不要把 Aster.vdi 当新虚拟机的从盘。首次可断开虚拟网线；这次记为离线变体。默认试验另用一份干净副本，接上 NAT，保持正常时钟和默认执行引擎。
-3. 第一次按键前先点入客体。宿主键默认右 Ctrl，宿主可能抢 F 键，请检查笔记本 Fn 状态。没有 Guest Additions，共享剪贴板、宿主拖拽、无缝模式与动态分辨率均非目标。选择缩放显示不能改变客体 VBE 模式。
+3. 第一次按键前先点入客体。宿主键默认右 Ctrl，宿主可能抢 F 键，请检查笔记本 Fn 状态。内置客体驱动，无需安装其他系统的增强光盘。看 [联动手册](FOLD.md) 逐项验证拖边、Host+F、绝对鼠标与可选共享文字。缩放模式不会改变实际像素。
 4. 想查实际登记值，可在宿主终端执行 `VBoxManage --version`、`VBoxManage list vms`、`VBoxManage showvminfo "实际机器名"`、`VBoxManage showmediuminfo disk "/完整路径/Aster.vdi"`。保存结果前删去用户名和宿主路径。只读核查，不要为追求“通过”降低内存或放慢虚拟时钟。
 
 | 项目 | 默认验收要求 |
 |---|---|
 | 启动 | Other 64-bit、BIOS（非 EFI）、IO APIC、硬盘第一、1 vCPU、2048 MiB |
 | 控制器 | PIIX4 IDE port 0、device 0、唯一的 Aster.vdi，非 SATA/NVMe/SCSI |
-| 显示与输入 | VBoxVGA、32 MiB 显存、3D 关闭、`CustomVideoMode1 = 1280x800x32`、PS/2 键盘和鼠标 |
+| 显示与输入 | VBoxVGA、64 MiB 显存、3D 关闭、`CustomVideoMode1 = 1280x800x32`、PS/2 键鼠；绝对位置由 VMMDev 协商 |
 | 网络 | Intel PRO/1000 MT Desktop (82540EM)，NAT，无端口映射；不使用桥接或共享文件夹 |
 | 音频 | ICH AC97 / STAC9700、驱动 Default、只开输出、正常扬声器和音量；不使用 Null |
-| 时钟与隔离 | 硬件 UTC，时钟速度 100%；不直通 USB、主机裸设备或宿主剪贴板 |
+| 时钟与隔离 | 硬件 UTC，时钟速度 100%；不直通 USB 或主机裸设备；共享剪贴板默认禁用 |
 
 ### 常见问题
 
@@ -37,6 +37,12 @@ VirtualBox 版本 / 执行引擎：               VM 包 SHA-256：
 清洁检查 / 固定区指纹：                    主机音频后端：
 与默认配置的差异：                         第一次可操作桌面（宿主秒表）：
 断线三启（启动、键鼠、F2、F6、关机）：
+主屏物理尺寸 / Windows DPI / VBox 缩放因子 / 主机键：
+自动调整开启，拖至非标准尺寸：             进入全屏、退出时的客体分辨率：
+1080p / 1440p / Ctrl+Alt+0 / 恢复跟随：   窗口最大化、贴靠和网页尺寸记录：
+鼠标进出/点击四角/滚轮：                   键盘是否另有捕获：
+仅在测试机：文字默认关/双向中英换行/断开/关机再开：
+普通页和应用各自的 Pair.txt 及单张对照，取消是否未传：
 默认 NAT：DHCP、受控网站、错误证书、断线/再接：
 A/B/C 目录往返、网页应用、清理后的原作、偏好：
 离线回声笺（用测试短句）：保存前后与冷启后编号、UTC、数据占用、取消清理：
@@ -55,7 +61,15 @@ F4 与 F8 分开测。要验证连续播放，按宿主秒表每隔几秒记画�
 这是面向维护者的补充实验，**不是普通安装步骤**。仅在可销毁、与现用 VirtualBox 服务和机器清单完全隔离的环境执行。不要在自己的工作机上直接套用；绝不对已有虚拟机运行探针。没有 VT-x/AMD-V、内核模块或声卡时，不能用这个实验填写上面的默认配置验收表。
 
 - 取经核验的**完整 VM 包**，不登记基准，另复制到新的可写临时目录。未登记前再次校验整盘和 `.vbox`、清洁状态和配置。用完全独立的用户环境，设置 `VBOX_USER_HOME` 为临时工作目录的绝对路径下的 `config`，在当前目录工作，确认 `VBoxManage list vms` 为空、无外接卷、无运行中的机器。不要复用任何宿主清单、VirtualBox 服务或个人配置。
-- 对试验副本 `VBoxManage registervm "$PWD/Aster.vbox"`，保留 `VBoxManage showvminfo "Aster 0.9.0-dev.2"` 和 `VBoxManage showmediuminfo disk "$PWD/Aster.vdi"`。此时应是默认设置。核对 IDE 连接路径、容量和 UUID。登记可能改写**副本**的 XML。只做登记检查的，到此即可 `VBoxManage unregistervm "Aster 0.9.0-dev.2"`，不带删除参数。
+- 对试验副本 `VBoxManage registervm "$PWD/Aster.vbox"`，保留 `VBoxManage showvminfo "Aster 0.10.0"` 和 `VBoxManage showmediuminfo disk "$PWD/Aster.vdi"`。此时应是默认设置。核对 IDE 连接路径、容量和 UUID。登记可能改写**副本**的 XML。只做登记检查的，到此即可 `VBoxManage unregistervm "Aster 0.10.0"`，不带删除参数。
 - 只为本实验，将登记的试验副本临时改为 `--vm-execution-engine=recompiler --audio-driver=null --memory=992 --uart-mode1=file "$PWD/com1.log"`，保留第二份信息。CPU 限制仍为 100%，未指定时钟降速。注意这既非硬件加速，也没有声音可听。文件名、改动和复位情况必须记录。
 - `tests/vbox_probe.c` 是独立的宿主测试源码，不是客体组件。参考环境为 Linux amd64、VirtualBox 7.2.22 及同版 SDK；需自行按许可准备匹配版本的 `VBoxCAPIGlue.c`、`include`、`glue`、`../xpcom/include` 与 `VBoxRT`。用普通 C 编译器链接 `VBoxRT` 和 `dl`，只在受支持的私有测试运行时布局里加载，**不要改系统安装目录或给程序提权**。探针要求 `--boot-disposable-copy`、上述私有目录、当前 XML 的登记路径、992 MiB 与重编译器，不能代替启动前的整盘哈希检查。超时会强关试验副本，记失败；不得用个人数据。
 - 探针等待 COM1 就绪后依次抓桌面、发送 F9/F2、F1、F6、F12、相对鼠标和回车，尝试通过客体菜单关机。取图名只是期望，需核对真实画面、`S5 request, forced=0`、`PoweredOff` 及关机副本的卷。最后只移除试验机登记，不删除文件；复核未登记基准。此方法不验扬声器、真实网页或默认配置运行性能。
+
+
+### 主机联动实验补充（不是普通试用流程）
+
+- 0.10.0 可改用 `tests/vbox_lab.c`，与上述 SDK 编译方法相同。它不在客体中，也不接入现用的宿主剪贴板。仅在完全隔离、可销毁的主机实验环境中使用；虚拟 X 显示、独立 VirtualBox 服务和假剪贴板缺一不可。**不要在装有工作机的环境直接调用探针。** 不随包提供 SDK、Oracle 二进制或系统驱动。
+- 先复制已检查的空机，或由空机导入纯静态测试页 `Window.html` 的合成机，隔离登记；启动探针前按前述条件检查。`commands` 是临时目录里的普通文本文件，只追加每行一条指令。`i` 查询显示和鼠标状态，`p 1` 抓图，`d 1537 873` 发一条 SDK 模式建议；`a 106 232 0` 发送绝对坐标和按钮掩码，`k 60` / `k 188` 为 F2 按下与松开。等待串口的 `desktop ready`、事件与 `ok`，不可把命令确认当成桌面已完成。正常结束要从客体 UI 关机；`q` 和超时强关只能算失败。
+- GUI 路线在已经运行的上述一次性会话上以 `VirtualBoxVM --separate --startvm "Aster 0.10.0"` 连接 Qt 前端，在带窗口管理器的 2560×1440 私有 X 显示上点击、把鼠标移出、拖外边框和按右 Ctrl+F。该段不发 `d`。对照宿主窗口几何、串口 `[link]` / `[scan]` / `[desk]` 与 SDK 抓帧尺寸。录屏中的提示侧栏属于宿主。
+- 共享文字另开一个只含测试文本的隔离环境；先记录原配置为 Disabled，才把实验副本的主机方向设为双向。分别测试客体默认关、启用、断开和重开。不要将真实剪贴板、文件名或宿主目录带进记录。手动覆盖见 [FOLD.md](FOLD.md)。`tests/link_guest.c` 是最小客体诊断程序，只能放在独立实验盘中，不放进交付机器。

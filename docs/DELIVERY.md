@@ -1,81 +1,66 @@
-# Aster 0.9.0-dev.2 · 交接与核验
+# Aster 0.10.0 · 维护者交接
 
-## 只想试用
+## 文件与角色
 
-只拿 **`Aster-0.9.0-dev.2-VirtualBox.7z`** 即可。解压进新目录，在 VirtualBox「添加」里选 **`Aster-dev2/Aster.vbox`**。不用下载源码或执行命令。机器名带 `0.9.0-dev.2`，与之前的版本区分。不要在旧机器里换盘，旧资料不会自动出现在空机中。参见 [第一次开机](START.txt)。
+附件下文略去 `Aster-0.10.0-` 前缀。
 
-| 另外的文件 | 用在什么地方 |
+| 附件 | 用法 |
 |---|---|
-| `Source.zip` | 自研内核、桌面、工具、文档、测试与组件表。不是整机，也不是现成 Git 仓库 |
-| `Commits.bundle` | 仅供已有 dev.1 祖先的 Git 仓库核对和接续。包含删除旧文件的历史，不用把 ZIP 覆盖到旧目录 |
-| `Transfer.zip` | 可选的离线交换和迁移；先阅读 [TRANSFER.md](TRANSFER.md)。`upgrade-dev1` 只接受两批参考指纹，迁移到新机器 |
-| `Storage.html` | 本次回声笺的两张离线实测截图，供本地核对。不是虚拟机 |
-| `Evidence.7z` | 精选合成测试的启动参数、键鼠日志、串口记录、测量值与部分截图。不包含 VDI、外站原件、账号或媒体流 |
+| `VirtualBox.7z` | 唯一必需的开机包。含配套 `.vbox`、未启动的 `.vdi`、文档、校验和与许可。完整解压到新目录，仅登记可写副本。 |
+| `Transfer.zip` | 离线工具，Python 3.11+。含 `Pair.html`、`Window.html`、`IndexedDB.html`、灯廊样例与说明。 |
+| `From-dev2.xz` | 仅限另一份从原始 **dev.2** 整机 7z 重新解出的空 VDI。配 Transfer 重组新空机，不能迁移资料。 |
+| `Source.zip` | 本地工作分支的 Git 快照，先读 `START-HERE.md`。不含预编译系统运行库、Oracle 软件、用户盘或个人参数。 |
+| `Commits.bundle` | 基于 `90aca83` 的 Git 增量，用有祖先的克隆导入。无发行标签，不能替代机器。 |
 
-以上略去 `Aster-0.9.0-dev.2-` 前缀。源码包不含已经编译好的运行库。完整对应源档超过 600 MB，不在 7z 开机包或源码 ZIP 内；共享空间有限时，不能以依赖清单代替源档交付。可在隔离环境自行生成 `ThirdPartySources.7z` 和小带宽备用的 `From08.xz`。只以本批外部校验单标注的实际附件为准，不依赖临时构建目录。
+## 校验干净盘
 
-## 维护者：校验附件
+可信独立目录里，先比对外部的 `SHA256SUMS`。摘要用于查异，**不是签名**。以下在本版源码根目录执行，`C` 指另行解压的本版完整 VM 包，首次登记前：
 
-仅使用可信目录，校验和用于查异，不是签名。对压缩包核对外部 SHA-256，成功后解压到空目录。例：在解压出的 `Aster-dev2` 内，**登记前**运行：
-
-```sh
-sha256sum -c SHA256SUMS
-sha256sum -c Extras.sha256
-python3 tools/verify.py --clean --profile --vm Aster.vbox --system SYSTEM.id Aster.vdi
-python3 tools/catalog.py Aster.vdi | cmp CONTENTS.tsv -
+```bash
+set -euo pipefail
+C=/lab/new/Aster-0.10.0
+(cd "$C"; sha256sum -c SHA256SUMS; sha256sum -c Extras.sha256)
+cmp docs/IMAGE.sha256 "$C/SHA256SUMS"
+cmp docs/SYSTEM.id "$C/SYSTEM.id"
+cmp docs/CONTENTS.tsv "$C/CONTENTS.tsv"
+python3 tools/verify.py --clean --profile --vm "$C/Aster.vbox" --system docs/SYSTEM.id "$C/Aster.vdi"
+python3 tools/catalog.py "$C/Aster.vdi" | cmp docs/CONTENTS.tsv -
+python3 tools/provenance.py --disk "$C/Aster.vdi"
 ```
 
-`verify.py` 检查系统和数据区、动态 VDI 引用以及默认配置。不代表 VirtualBox 在特定主机必然可用。登记、使用或克隆后不要再对工作机应用空盘要求。对比 [VBOX.md](VBOX.md)。
+登记可能改写 XML；使用过的盘不再与原始整文件哈希相等。不要发布、上传或覆盖任何已经启动过的盘。对工作机另用 [TRANSFER.md](TRANSFER.md)。
 
-从解压的可信源码根目录复查（示例假定相关目录是同级）：
+## Git 增量
 
-```sh
-cmp docs/IMAGE.sha256 ../Aster-dev2/SHA256SUMS
-cmp docs/CONTENTS.tsv ../Aster-dev2/CONTENTS.tsv
-(cd ../Transfer && sha256sum -c SHA256SUMS)
-python3 tests/evidence.py check ../Evidence
-python3 tests/recheck.py ../Evidence
-python3 tools/storage_receipt.py ../Evidence ../new-card.html
+前身是 `v0.9.0-dev.2` (`181a6ea…`) 及公开分支在其后的两笔说明提交。精确基点 `90aca838bc76a8b58d4ce6328d1ba153c735f991`。下面只在**另一个干净克隆**内读入、比较和创建新的本地分支。已有同名分支时先停；不要强制覆盖或移动原分支。
+
+```bash
+git cat-file -e '90aca838bc76a8b58d4ce6328d1ba153c735f991^{commit}'
+git bundle verify ../Aster-0.10.0-Commits.bundle
+git fetch ../Aster-0.10.0-Commits.bundle refs/heads/work/v0.10.0
+git diff --stat 90aca838bc76a8b58d4ce6328d1ba153c735f991 FETCH_HEAD
+git switch -c work/v0.10.0 FETCH_HEAD
+git fsck --full
 ```
 
-`recheck.py` 检查本次精简证据。不得用 dev.1 的证据代替；旧版核验工具留在对应标签中。认真看截屏，尤其是菜单归属、选中范围、输入框与真正的数据库读回区。不能从校验通过推导新主机上的运行结果。
+## 复编和重新包装
 
-## 开发分支，不改主线
+[BUILD.md](BUILD.md) 的 `from08` 只从核验过的 0.8 原始空盘重用第三方运行环境和指定资源，重编 0.10 的内核与桌面。不要拿数据迁移工具代替编译。源码组装路线另列。不同编译器的结果未必逐字节相同。即使逻辑盘完全相同，虚拟盘和机器 UUID 仍是新生成的。
 
-这批基于 `v0.9.0-dev.1`（`619f62f8fc1b121fcd4abb5a7bde6bc6f1ddd05c`）继续开发。建议名称 `preview/v0.9.0-dev.2`。不以压缩包覆盖 main，不覆盖旧标签、旧机器或 GitHub Release。本文不执行推送、建标签、合并或发布。
+以下只用于**再打包已经钉住的参考盘**；工具拒绝另一份 UUID 不同的构建。不要改掉检查来冒充本次结果。要切换参考盘就另开工作目录、重新验收和记录指纹。`O` 为新建空目录。
 
-若已有包含上述祖先的可信本地仓库，在**另一个干净克隆**里核验增量。以下只创建本地分支；如果已有同名分支就停止。`bundle` 不是普通源码压缩包，不能在无 `.git` 的解压目录直接使用。
-
-```sh
-git cat-file -t 619f62f8fc1b121fcd4abb5a7bde6bc6f1ddd05c
-git bundle verify ../Aster-0.9.0-dev.2-Commits.bundle
-git fetch ../Aster-0.9.0-dev.2-Commits.bundle refs/heads/preview/v0.9.0-dev.2
-git merge-base --is-ancestor 619f62f8fc1b121fcd4abb5a7bde6bc6f1ddd05c FETCH_HEAD
-git switch -c preview/v0.9.0-dev.2 FETCH_HEAD
-git rev-parse HEAD HEAD^{tree}
-```
-
-核对交接单列出的提交和树。机器归档、生成文件、测试证据、缓存、私有页面和使用过的 VDI 不提交。新增开发提交请先确认自己的作者身份与许可。
-
-## 重建和打包
-
-构建见 [BUILD.md](BUILD.md)。以下 `C` 指从本次**原版** 7z 刚解出的目录，`O` 是另一个没有这些文件的输出目录。自建盘 UUID 不同，不能直接通过针对原始二进制的封包检查。
-
-```sh
-C=/lab/fresh/Aster-dev2
-O=/lab/packages
+```bash
+O=$(mktemp -d /var/tmp/aster10-pack.XXXXXXXX)
 python3 tools/package.py vm "$C" "$O"
 python3 tools/package.py transfer "$O"
-# 可选，BASE08 必须是官方 0.8 的未改动 VDI：
-python3 tools/carry.py "$BASE08" "$O/Aster-0.9.0-dev.2-From08.xz" "$C" --pack
-python3 tools/carry.py "$BASE08" "$O/Aster-0.9.0-dev.2-From08.xz" /lab/reassembled
-for f in Aster.vdi Aster.vbox SYSTEM.id SHA256SUMS; do cmp "$C/$f" "/lab/reassembled/$f"; done
-# 已单独取得可信的源包与历史签名索引时：
+python3 tools/carry.py /lab/Aster-dev2/Aster.vdi "$O/Aster-0.10.0-From-dev2.xz" "$C" --pack
+python3 tools/carry.py /lab/Aster-dev2/Aster.vdi "$O/Aster-0.10.0-From-dev2.xz" "$O/rebuilt"
+cmp "$C/Aster.vdi" "$O/rebuilt/Aster.vdi"
+cmp "$C/Aster.vbox" "$O/rebuilt/Aster.vbox"
+# 另有受信的完整对应源档时才做：
 python3 tools/package.py depot /lab/Upstream/sources /lab/Upstream/indexes "$O"
 ```
 
-只在另一个目录解出整机和交换包后做整包复测：`python3 tests/handbook.py ../Aster-dev2 ../Transfer /lab/new-trial`。由脚本制作的实验盘才能加进后续实验。T16 结果放在外部交接单，不用待测归档自证通过。
+用可信解压器把包完整展开到新目录，`python3 tests/handbook.py /lab/review/Aster-0.10.0 /lab/review/Transfer /lab/test` 复查上手和冷读。另用本版 `pair.py`、`pair_guard.py`、`reflow.py` 和 `previous.py`。所有界面测试录屏、读取关机磁盘并在新目录操作，只用指定合成盘。不要给这些测试传真实工作盘。
 
-## 发布仍需确认
-
-本地试用不等于硬件验收、法律审查或公开发布授权。发布者仍需复核二进制及对应源码交付、组件许可、字库、编解码器与专利、权利人授权和托管安排。默认硬件虚拟化、扬声器、媒体连续性和隔离仍有未结项，见 [兼容边界](COMPAT.md) 和 [第三方说明](../third-party/README.md)。
+**没有发布指令。** 保留旧版发布入口不动。公开前另确认仓库、分支、版本、附件、SHA-256、第三方许可/对应源码和普通 Windows 主机验收结果。旧版第三方组件未更换；索引与许可文件不是完整对应源归档。此处不把旧预览当作本版验收，不将试验日志、个人磁盘或 SDK 推进仓库。
