@@ -29,6 +29,10 @@ from verify import fingerprint, check_vm
 INBOX = DOCS + b"Inbox"
 OUTBOX = DOCS + b"Outbox"
 BASE = Path(__file__).resolve().parent
+# Deliberately narrow bridge. Both releases use checked PrismFS v2, identical
+# application identities and Prefs v905. Never infer this from ASTERFS3 alone.
+DEV1 = "583e1b0416f74310e46d24c5e8bae12755a1c727ead03a8b59a3ecb9577169ce"
+DEV2 = "602614ef99e867b8ebdf5ca2df0271da7175cdc2c8e68a74217fd9e648622b6b"
 
 
 def filehash(path):
@@ -394,7 +398,7 @@ def legacy_state(snapshot):
 
 
 def make_vm(args):
-    migrate = args.operation in ("migrate", "rebuild")
+    migrate = args.operation in ("migrate", "rebuild", "upgrade-dev1")
     source = args.disk
     target = args.clean if migrate else args.disk
     oldhash = filehash(source)
@@ -416,6 +420,10 @@ def make_vm(args):
     if migrate:
         check(not s.files and not s.generation, "migration needs unbooted 0.9 target")
         is_old = args.operation == "migrate"
+        upgrade = args.operation == "upgrade-dev1"
+        if upgrade:
+            check(system == DEV2 and not bad, "expected an unbooted dev.2 target")
+            check(not args.recover and not args.legacy, "no recovery override for dev.1 upgrades")
         otag, _, old, old_system, bad = inspect(source, args.recover, args.legacy, is_old)
         check(otag == (b"ASTERFS2" if is_old else b"ASTERFS3"), "wrong source disk format")
         if args.source_system:
@@ -439,6 +447,11 @@ def make_vm(args):
                     "reserved name collision; keep original disk and use export --all",
                 )
             notes = legacy_state(old)
+        elif upgrade:
+            check(
+                old_system == DEV1 and old.checked and old.generation and not bad,
+                "expected a cleanly stopped, checked dev.1 source with personal data",
+            )
         else:
             check(
                 old_system == system,
@@ -597,10 +610,10 @@ def make_export(args):
 def main():
     api = argparse.ArgumentParser(description=__doc__)
     sub = api.add_subparsers(dest="operation", required=True)
-    for name in ("import", "export", "migrate", "rebuild"):
+    for name in ("import", "export", "migrate", "rebuild", "upgrade-dev1"):
         p = sub.add_parser(name)
         p.add_argument("disk", type=Path)
-        if name in ("migrate", "rebuild"):
+        if name in ("migrate", "rebuild", "upgrade-dev1"):
             p.add_argument(
                 "--source-system", type=Path, help="trusted fixed sectors digest of the original"
             )
@@ -608,7 +621,9 @@ def main():
         p.add_argument("out", type=Path, help="NEW output directory; never an existing directory")
         if name == "import":
             p.add_argument("items", nargs="+", type=Path, help="copy to Inbox")
-        if name != "import":
+        if name == "upgrade-dev1":
+            p.set_defaults(recover=False, legacy=False)
+        elif name != "import":
             p.add_argument("--recover", action="store_true", help="accept one failed generation")
             p.add_argument("--legacy", action="store_true", help="accept v0 (unchecked payload)")
         if name != "export":
