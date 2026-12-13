@@ -473,6 +473,9 @@ void line(double, double, double, double, double, unsigned, double);
 void label(const char *, int x, int y, int width, int sz, int bold, unsigned c, int align);
 int measure(const char *, int, int);
 void logo(int x, int y, int size, unsigned c);
+/* Extended glyph codes are for drawing only, never persisted as Site.glyph. */
+#define SITE_ART(k) (ICON_N + (k))
+void favicon_draw(int k, int x, int y, int size, int chooser);
 void icon(int id, int x, int y, int size);
 void glyph(int id, int x, int y, unsigned c);
 void btn(const char *s, int x, int y, int w, int h, int primary);

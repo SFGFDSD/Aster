@@ -169,6 +169,7 @@ static const char *mime(const char *name) {
                                      {".txt", "text/plain; charset=utf-8"},
                                      {".wasm", "application/wasm"},
                                      {".png", "image/png"},
+                                     {".ico", "image/x-icon"},
                                      {".jpg", "image/jpeg"},
                                      {".jpeg", "image/jpeg"},
                                      {".gif", "image/gif"},
@@ -376,6 +377,7 @@ static void status_change(WebKitWebView *v, WebKitLoadEvent ev, Tab *t) {
     }
     if (ev == WEBKIT_LOAD_FINISHED && !t->error) {
         t->has_document = 1;
+        favicon_visit(t);
         if (browser(t->owner) && !t->priv)
             remember(t, 0);
     }

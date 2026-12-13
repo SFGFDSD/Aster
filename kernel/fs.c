@@ -1161,10 +1161,11 @@ int clean_web(u64 id, u64 what) {
     int durable = what != WEB_SCRATCH;
     if (durable && (id <= 100 || frozen()))
         return -EROFS;
-    char root[88], state[88], receipt[88];
+    char root[88], state[88], receipt[88], icon[88];
     text(root, sizeof root, durable ? DOCS AS_INDEX_PREFIX "%u" : AS_WEB_TMP "%u", (u32)id);
     text(state, sizeof state, DOCS "/.aster/State-%u", (u32)id);
     text(receipt, sizeof receipt, DOCS "/.aster/Source-%u", (u32)id);
+    text(icon, sizeof icon, DOCS AS_ICON_PREFIX "%u", (u32)id);
     static Node *take[MAXNODES];
     int count = 0;
     for (int i = 0; i < last; i++) {
@@ -1175,7 +1176,8 @@ int clean_web(u64 id, u64 what) {
             if (!S_ISDIR(n->mode))
                 return -ENOTDIR;
         } else if (!below(n->path, root)) {
-            if (!durable || (!equ(n->path, state) && !(what == WEB_REMOVE && equ(n->path, receipt))))
+            if (!durable || (!equ(n->path, state) &&
+                             !(what == WEB_REMOVE && (equ(n->path, receipt) || equ(n->path, icon)))))
                 continue;
             if (!S_ISREG(n->mode))
                 return -EINVAL;

@@ -52,6 +52,7 @@ void site_load(void) {
             return;
         }
         sites[i] = v;
+        favicon_load(i);
     }
 }
 static int writereg(void) {
@@ -78,10 +79,11 @@ static int next_site_id(void) {
         char p[512], q[512];
         FMT(p, CFG "/State-%u", serial);
         FMT(q, CFG "/Source-%u", serial);
-        char db[128];
+        char db[128], badge[128];
+        FMT(badge, DOCS AS_ICON_PREFIX "%u", serial);
         FMT(db, DOCS AS_INDEX_PREFIX "%u", serial);
-        if (access(p, F_OK) && errno == ENOENT && access(q, F_OK) && errno == ENOENT && access(db, F_OK) &&
-            errno == ENOENT)
+        if (access(p, F_OK) && errno == ENOENT && access(q, F_OK) && errno == ENOENT && access(badge, F_OK) &&
+            errno == ENOENT && access(db, F_OK) && errno == ENOENT)
             return serial;
     }
     return 0;
@@ -301,6 +303,7 @@ void site_copied(int ok) {
         sites[k] = old;
         return;
     }
+    favicon_changed(k, &old, 0);
     files_refresh();
     toast(copy.revision ? "已切换到新副本 · 上一版仍在 Applications" : "独立副本已添加 · 原作保持不变");
 }
@@ -319,12 +322,18 @@ int site_extra(void) {
 }
 void site_dialog(int x, int y) {
     int i = art(pending_icon);
-    for (int j = 0; j < 10; j++) {
-        int z = x + 23 + j * 46;
+    for (int j = 0; j < COUNT(glyphs); j++) {
+        int z = x + 24 + (j ? 86 + (j - 1) * 42 : 0), w = j ? 38 : 81;
+        if (i == j || hit(z, y, w, 38))
+            rect(z, y, w, 38, 7, i == j ? TINT : SOFT, 1);
         if (i == j)
-            rect(z, y, 40, 38, 7, TINT, 1);
-        icon(glyphs[j], z + 6, y + 5, 28);
-        add_hit(SITE_GLYPH, j, z, y, 40, 38);
+            border(z, y, w, 38, 7, ACCENT, .8);
+        if (!j) {
+            favicon_draw(dlg.k, z + 6, y + 5, 28, 1);
+            label("自动", z + 36, y + 19, 40, 13, 1, i == 0 ? ACCENT : INK, 0);
+        } else
+            icon(glyphs[j], z + 5, y + 5, 28);
+        add_hit(SITE_GLYPH, j, z, y, w, 38);
     }
     const char *n[] = {"桌面", "启动器", "任务栏"};
     for (int j = 0; j < 3; j++)
@@ -378,6 +387,7 @@ static void modify(int k, const char *url, const char *title) {
     askfield("应用名称  ·  数据库与快照留在本机，请勿输入敏感信息", initial);
     char *file = local_choice ? g_filename_from_uri(uri_edit, NULL, NULL) : NULL;
     askfield(local_choice ? "入口路径 · 下面选择授权范围" : "起始地址 · 仅限同源", file ? file : uri_edit);
+    favicon_offer(k, uri_edit);
     g_free(file);
 }
 /* Compare names, types, sizes and modification times without reading large
@@ -642,6 +652,8 @@ void site_action(int a, int k) {
         *s = old;
         return;
     }
+    if (a == SITE_OK || a == SITE_SWITCH || a == SITE_REMOVE)
+        favicon_changed(k, &old, a == SITE_OK);
     if (a == SITE_REMOVE) {
         /* Keep the window if the registry failed to commit. After success
          * use the old numeric identity even if its slot is reused. */

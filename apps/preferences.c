@@ -524,7 +524,7 @@ void paint_settings(Win *win) {
                 if (j < 0 || j >= 6)
                     continue;
                 int z = y + 35 + j * 53;
-                icon(sites[i].glyph, x + 8, z + 9, 32);
+                icon(SITE_ART(i), x + 8, z + 9, 32);
                 label(sites[i].name, x + 54, z + 16, w - 258, 14, 1, INK, -1);
                 {
                     char state[64];

@@ -89,7 +89,7 @@ static void home(int id, Box b) {
     int z = x;
     for (int i = 0; !cfg.search && i < APPCAP && z + 130 <= x + w - 152; i++)
         if (sites[i].enabled) {
-            icon(sites[i].glyph, z, y + 4, 25);
+            icon(SITE_ART(i), z, y + 4, 25);
             label(sites[i].name, z + 32, y + 17, 94, 13, 0, DIM, -1);
             add_hit(SITE_RUN, i, z, y, 130, 34);
             z += 135;

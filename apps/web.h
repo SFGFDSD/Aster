@@ -76,3 +76,7 @@ int popup_exception(Tab *);
 void popup_apply(void);
 void last_session(int);
 void library_visit(void);
+void favicon_offer(int k, const char *uri);
+void favicon_changed(int k, const Site *old, int confirm);
+void favicon_visit(Tab *);
+void favicon_load(int);

@@ -394,7 +394,7 @@ static void panel(void) {
         int ids[] = {WEB, FILES, NOTES, STATUS, BOARD, PHOTO, MOVIE, BTV, TRASH, HELPICON};
         int cnt = 0;
         for (int i = 0; i < COUNT(ids) + APPCAP; i++) {
-            int s = i - COUNT(ids), k = s >= 0 ? sites[s].glyph : ids[i];
+            int s = i - COUNT(ids), k = s >= 0 ? SITE_ART(s) : ids[i];
             if (s < 0 && (cfg.hide[0] >> k & 1) && k != STATUS)
                 continue;
             if (s >= 0 && (!sites[s].enabled || !(sites[s].place & 2)))
@@ -458,7 +458,7 @@ static void winbar(int i) {
     Win *w = windows + i;
     int x = w->x, y = w->y, b = x + w->w;
     if (!browser(i)) {
-        int k = w->app < 0 ? w->kind : sites[w->app].glyph;
+        int k = w->app < 0 ? w->kind : SITE_ART(w->app);
         icon(k, x + 14, y + 11, 21);
         label(w->title, x + 45, y + 22, w->w - 258, 14, 1, front() == i ? INK : DIM, -1);
         if (w->app >= 0) {
@@ -598,12 +598,12 @@ static void rail(void) {
             int j = web_app_running(i);
             if (x + width > end)
                 break;
-            x = track(x, j, sites[i].glyph, sites[i].name, j >= 0 ? TASK : SITE_RUN, j >= 0 ? j : i, width);
+            x = track(x, j, SITE_ART(i), sites[i].name, j >= 0 ? TASK : SITE_RUN, j >= 0 ? j : i, width);
         }
     for (int i = 0; i < NWINDOW; i++)
         if (windows[i].live && !used[i] && x + width <= end) {
             Win *w = &windows[i];
-            x = track(x, i, w->app >= 0 ? sites[w->app].glyph : w->kind, w->title, TASK, i, width);
+            x = track(x, i, w->app >= 0 ? SITE_ART(w->app) : w->kind, w->title, TASK, i, width);
         }
     if (overflow)
         tool(SWITCHER, 0, 8, end + 2, y + 7, 40, 0);

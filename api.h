@@ -4,6 +4,7 @@
 /* AS_INFO (900) writes only the original 72-byte record. New clients
  * use AS_QUERY(&info, sizeof info, ASTER_INFO_VERSION). */
 #define ASTER_INFO_VERSION 2u
+#define AS_ICON_PREFIX "/.aster/Icon-"
 #define AS_INDEX_PREFIX "/.aster/IDB-"
 #define AS_IDB_ORIGIN_MIB 32u
 #define AS_WEB_TMP "/tmp/.as-web-"

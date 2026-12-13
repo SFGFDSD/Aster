@@ -131,6 +131,10 @@ static void gradient(unsigned a, unsigned b) {
     cairo_pattern_destroy(pat);
 }
 void icon(int id, int x, int y, int sz) {
+    if (id >= ICON_N && id < ICON_N + APPCAP) {
+        favicon_draw(id - ICON_N, x, y, sz, 0);
+        return;
+    }
     cairo_save(cr);
     cairo_translate(cr, x, y);
     cairo_scale(cr, sz / 48., sz / 48.);

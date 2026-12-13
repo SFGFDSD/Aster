@@ -332,7 +332,7 @@ static void refresh(int id) {
             if (s < 0 && (cfg.hide[1] >> i & 1))
                 continue;
             Item a = {.cmd = i + 1,
-                      .ic = s < 0 ? i : sites[s].glyph,
+                      .ic = s < 0 ? i : SITE_ART(s),
                       .oid = (1ULL << 40) + (s < 0 ? i : 100 + sites[s].id),
                       .cell = -1};
             STR(a.path, s < 0 ? names[i] : sites[s].name);
