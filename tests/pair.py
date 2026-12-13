@@ -102,9 +102,15 @@ def run(image, out, case, fixtures=None, page=None, pace=1, ram=1040):
         snap(u, "receipt", 1.9 if real else 1.25)
         u.until(r"\[picker\] submitted count=2", m, 8)
         if real:
-            u.click(248, 450)
+            # Wait until the uploaded placeholders have become thumbnails;
+            # ask the page itself to Open via its icon's own context menu.
+            u.wait(3.16)
+            u.click(248, 450, 2)
+            u.keys("home")
+            snap(u, "picture-menu", 0.9)
+            u.keys("ret")
             u.move(606, 427)
-            snap(u, "item-2", 2.3)
+            snap(u, "item-2", 2.8)
             u.keys("right")
             snap(u, "item-10", 1.5)
         else:

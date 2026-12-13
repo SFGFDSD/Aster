@@ -110,12 +110,36 @@ def run(image, out, pace):
         u.click(553, 320)
         u.until("received=61 expected=61", m, 8)
         u.wait(0.87)
+        # Arrow range, Shift click, and Ctrl toggle. Keep modifier down
+        # through mouse-up. The expected file bytes (and order) don't change.
+        for method in ("keys", "shift", "ctrl"):
+            m = start()
+            u.click(462, 292)
+            u.wait(0.44)
+            u.click(451, 326)
+            if method == "keys":
+                u.keys("shift-down")
+            else:
+                u.move(451, 364)
+                u.send("sendkey " + method + " 700")
+                u.wait(0.09)
+                u.button(1)
+                u.button(0)
+                u.wait(0.3)
+            snap(u, "armed-" + method)
+            none(m)
+            u.keys("ret")
+            u.until(r"\[picker\] submitted count=2", m, 7)
+            snap(u, "receipt-" + method, 1.25)
+            u.click(553, 320)
+            u.until("received=61 expected=61", m, 8)
+            u.wait(0.81)
         u.power()
     log = (out / "run/serial.log").read_text(errors="replace")
     require(
-        log.count("[picker] submitted") == 1
+        log.count("[picker] submitted") == 4
         and log.count("[picker] cancelled") == 5
-        and log.count("[picker] open") == 6,
+        and log.count("[picker] open") == 9,
         "counts",
     )
     got = inspect(out / "run/test.vdi")[2]
@@ -123,10 +147,15 @@ def run(image, out, pace):
         if k.startswith(DOCS + b"Inbox/"):
             require(v == got.files[k] and baseline.attrs[k] == got.attrs[k], "changed original")
     require(
-        got.files[DOCS + b"Downloads/Pair.txt"] == MANY and sha(image) == origin, "order/readback"
+        all(
+            got.files[DOCS + b"Downloads/" + p + b"Pair.txt"] == MANY
+            for p in [b"", b"1-", b"2-", b"3-"]
+        )
+        and sha(image) == origin,
+        "order/readback",
     )
     print(
-        "PASS mixed directory, explicit Cancel, F5, switch, navigation, single-only, reverse click + toggle + button, ordered receipt"
+        "PASS mixed directory, explicit Cancel, F5, switch, navigation, single-only, reverse click + toggle + button, Shift, Ctrl, four ordered receipts"
     )
 
 
