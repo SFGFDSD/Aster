@@ -6,7 +6,8 @@ itself uses the unmodified IndexedDB API. No EMU-side data injection.
 
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import argparse, json, queue, re, shutil, sqlite3, struct, tempfile, threading
+from PIL import Image
+import argparse, hashlib, io, json, queue, re, shutil, sqlite3, struct, tempfile, threading
 from driver import VM, require, sha
 from journey import checked, inspect, snap, K
 from downloads import HOME, visit
@@ -59,13 +60,52 @@ addEventListener('keydown',e=>{if(busy||e.repeat||e.ctrlKey||e.altKey)return;
 </script>"""
 
 
+# Two distinguishable images on the same origin, delivered in different ways.
+# An installed entry is bound to the full address, not just the hostname.
+COLORS = [(232, 144, 28, 255), (16, 158, 202, 255)]
+
+
+def artwork(s, i, alive):
+    number = 101 + i
+    name = "Icon-" + str(number)
+    if not alive:
+        require(K + name.encode() not in s.files, "orphaned uninstall icon")
+        return
+    data = checked(s, name)
+    url = HOME + ("Amber", "Birch")[i]
+    require(
+        len(data) == 40 + 64 * 64 * 4
+        and data[:8] == struct.pack("<4sI", b"ASi2", number)
+        and data[8:40] == hashlib.sha256(url.encode()).digest(),
+        "wrong icon binding or size",
+    )
+    center = 40 + 4 * (32 * 64 + 32)
+    require(data[center : center + 4] == bytes(COLORS[i]), "wrong site pixels")
+    print("PASS", name, "CRC + URL + center RGBA", COLORS[i])
+
+
 class Endpoint(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
     def do_GET(self):
+        if self.path in ("/amber.png", "/favicon.ico"):
+            ico = self.path == "/favicon.ico"
+            stream = io.BytesIO()
+            Image.new("RGBA", (64, 64), COLORS[int(ico)]).save(stream, "ICO" if ico else "PNG")
+            data = stream.getvalue()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/x-icon" if ico else "image/png")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path in ("/Amber", "/Birch"):
-            data = PAGE.replace("NAME", self.path[1:]).encode()
+            html = PAGE.replace("NAME", self.path[1:])
+            if self.path == "/Amber":
+                html = html.replace("<title>", '<link rel="icon" href="/amber.png"><title>')
+            data = html.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
@@ -200,6 +240,7 @@ def audit(image, step):
         enabled, number = struct.unpack_from("<ii", sites, i * 2680)
         alive = step != "after" or i == 0
         require(bool(enabled) == alive and (not alive or number == 101 + i), "registry mismatch")
+        artwork(s, i, alive)
         root = K + b"IDB-%d" % (101 + i)
         keys = [k for k in s.files if k == root or k.startswith(root + b"/")]
         if (step == "cold" and not i) or not alive:

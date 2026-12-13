@@ -87,7 +87,8 @@ def run(img, d, ram, pace):
     a = DOCS + b"from-address.txt"
     b = DOCS + b"second.txt"
     require(
-        s.files.get(a) == s.files.get(b) == b"123wodezuopinABC-raw" and s.attrs[a][1] != s.attrs[b][1],
+        s.files.get(a) == s.files.get(b) == b"123wodezuopinABC-raw"
+        and s.attrs[a][1] != s.attrs[b][1],
         "address copy, Shift selection or Save As",
     )
     print("PASS Ctrl+L -> clipboard -> note; Shift, cut, paste; Save As has new ID")
