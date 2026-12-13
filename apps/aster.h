@@ -108,9 +108,9 @@ typedef struct {
 } Theme;
 typedef struct {
     int version, light, accent, round, wall, top, military, dbl, volume, show_ext, hidden, thumb, view, grid,
-        snap, peek, speed, scroll, invert, reserved_input, days, search, restore, zoom, scale, compact, fit, engine,
-        history, density, bar, block, download, hide[3], cw[4], co[4], sort, reverse, quick, recent, openhtml,
-        clock, reduce, sticky;
+        snap, peek, speed, scroll, invert, reserved_input, days, search, restore, zoom, scale, compact, fit,
+        engine, history, density, bar, block, download, hide[3], cw[4], co[4], sort, reverse, quick, recent,
+        openhtml, clock, reduce, sticky;
     char custom[512], home[512];
 } Config;
 typedef struct {
@@ -156,7 +156,6 @@ extern int order[NWINDOW], dirty, page_dirty, menu, focus, mx, my, buttons, full
 extern Region down;
 extern Info hw;
 extern Editor *editing;
-extern char clipboard[65536];
 extern cairo_t *cr;
 extern cairo_surface_t *wallpaper;
 extern GdkModifierType modifiers;
@@ -449,7 +448,8 @@ enum {
     W_CUSTOM,
     W_CUSTOMOK,
     W_STARTCFG,
-    W_UNPIN
+    W_UNPIN,
+    W_EDIT
 };
 void color(unsigned, double);
 void path(int x, int y, int w, int h, double radius);
@@ -475,6 +475,7 @@ void launch(int);
 int newwin(int kind, int app);
 void active_win(int);
 void copy_text(const char *);
+char *paste_text(void);
 void edit_set(Editor *, const char *, int);
 int edit_key(Editor *, guint, int, int);
 void edit_draw(Editor *, int, int, int, int);
@@ -560,6 +561,8 @@ void web_size(int);
 void web_focus(int);
 int web_input_wait(void);
 void web_input_fence(Tab *);
+void web_cancel_context(void);
+void position_popup(int, int);
 int web_overlay(int);
 int downloads_busy(void);
 void save_site_windows(void);

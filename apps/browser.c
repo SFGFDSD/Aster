@@ -410,6 +410,18 @@ void web_context(int id, int a, int k) {
         entry(W_DEL, k, "删除收藏");
         return;
     }
+    if (a == W_PAGE) {
+        int edit = k & WEBKIT_HIT_TEST_RESULT_CONTEXT_EDITABLE;
+        if (edit || (k & WEBKIT_HIT_TEST_RESULT_CONTEXT_SELECTION)) {
+            entry(W_EDIT, 'c', "复制选中文字    Ctrl + C");
+            if (edit) {
+                entry(W_EDIT, 'x', "剪切    Ctrl + X");
+                entry(W_EDIT, 'v', "粘贴    Ctrl + V");
+            }
+            entry(W_EDIT, 'a', "全选    Ctrl + A");
+            separator();
+        }
+    }
     if (a == W_PAGE && *c->link) {
         entry(W_LINK, 1, "在新标签中打开链接");
         entry(W_LINK, 2, "在新窗口打开链接");
@@ -429,7 +441,8 @@ void web_context(int id, int a, int k) {
     entry(W_COPYURL, 0, "复制当前地址");
     if (browser(id)) {
         entry(W_STAR, 0, "加入收藏…");
-        entry(W_APP, 0, "添加为应用…");
+        if (!windows[id].private)
+            entry(W_APP, 0, "添加为应用…");
     } else
         entry(W_BACKAPP, 0, "在普通浏览器中打开");
 }
@@ -566,7 +579,24 @@ void web_act(int id, int a, int k) {
                 c->address.cursor = strlen(c->address.value);
             }
             break;
-        case W_CLIP: web_go(t, clipboard); break;
+        case W_CLIP: {
+            char *s = paste_text();
+            if (s) {
+                web_go(t, s);
+                g_free(s);
+            }
+            break;
+        }
+        case W_EDIT:
+            if (v && !t->home && !t->error) {
+                const char *op = k == 'c'   ? WEBKIT_EDITING_COMMAND_COPY
+                                 : k == 'x' ? WEBKIT_EDITING_COMMAND_CUT
+                                 : k == 'v' ? WEBKIT_EDITING_COMMAND_PASTE
+                                            : WEBKIT_EDITING_COMMAND_SELECT_ALL;
+                webkit_web_view_execute_editing_command(v, op);
+                web_input_fence(t);
+            }
+            break;
         case W_LINK:
             if (k == 3) {
                 copy_text(c->link);

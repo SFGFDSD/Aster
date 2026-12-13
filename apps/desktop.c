@@ -9,12 +9,22 @@ Editor *editing;
 Dialog dlg;
 char *names[] = {"浏览器", "文件", "便笺", "照片",   "设置",   "星板", "放映室", "哔哩哔哩", "电源",
                  "文本",   "收藏", "网页", "回收站", "压缩包", "桌面", "音频",   "应用",     "快捷键"};
-char clipboard[65536];
+/* WebKitGTK and the native editors live on the same local GTK display.
+ * Read CLIPBOARD at paste time, not PRIMARY (a mere selection), and never
+ * guess how long a remote WebProcess will take to complete a copy. */
 void copy_text(const char *s) {
-    if (strlen(s) >= sizeof clipboard || !g_utf8_validate(s, -1, NULL))
-        return;
-    STR(clipboard, s);
-    gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), s, -1);
+    if (g_utf8_validate(s, -1, NULL))
+        gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), s, -1);
+}
+char *paste_text(void) {
+    /* The only owner supported by our in-process Broadway display is local.
+     * No X server, host clipboard or nested wait for an external provider. */
+    if (!gdk_selection_owner_get(GDK_SELECTION_CLIPBOARD))
+        return NULL;
+    char *v = gtk_clipboard_wait_for_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
+    if (v && (!*v || !g_utf8_validate(v, -1, NULL)))
+        g_clear_pointer(&v, g_free);
+    return v;
 }
 GdkModifierType modifiers;
 guint last_time;
@@ -81,7 +91,9 @@ int edit_key(Editor *ed, guint sym, int ct, int multiline) {
             return 0;
         }
         if (sym == 'v' || sym == 'V') {
-            char *value = g_strdup(clipboard);
+            char *value = paste_text();
+            if (!value)
+                return 0;
             if (!multiline)
                 value[strcspn(value, "\r\n")] = 0;
             if (*value && ed->select)
@@ -390,11 +402,14 @@ static struct {
     char text[96];
     int a, k;
 } items[25];
+void position_popup(int x, int y) {
+    pmx = x - 5;
+    pmy = y + 2;
+}
 void popup(int id, int width) {
     menu = 9;
     pmid = id;
-    pmx = mx - 5;
-    pmy = my + 2;
+    position_popup(mx, my);
     pmw = width;
     nmenu = 0;
     dirty = 1;
@@ -1106,6 +1121,8 @@ static void input(Event *e) {
         hoverpeek = peek = 0;
         dirty = 1;
     }
+    if (press)
+        web_cancel_context();
     if (heldweb >= 0) {
         web_mouse(heldweb, e);
         if (!buttons)
@@ -1163,6 +1180,16 @@ static void input(Event *e) {
         lastbtn = press;
         if (inner(i))
             startbox = (Box){windows[i].x, windows[i].y, windows[i].w, windows[i].h};
+        /* The content rectangle owns the entire gesture, including button 3
+         * and the matching release outside the view. WebKit asks for a browser
+         * menu only if the document did not consume contextmenu. */
+        if (q.a == W_PAGE) {
+            pick_editor(NULL);
+            heldweb = i;
+            down.a = 0;
+            web_mouse(i, e);
+            return;
+        }
         if (press & 2) {
             if (!dlg.action)
                 right(q);
@@ -1172,17 +1199,6 @@ static void input(Event *e) {
         if (press & 4) {
             if (q.a == W_TAB)
                 act(i, W_X, q.k);
-            else if (q.a == W_PAGE) {
-                heldweb = i;
-                web_mouse(i, e);
-            }
-            down.a = 0;
-            return;
-        }
-        if (q.a == W_PAGE) {
-            pick_editor(NULL);
-            heldweb = i;
-            web_mouse(i, e);
             down.a = 0;
             return;
         }
@@ -1321,6 +1337,7 @@ static void keyboard(Event *e) {
             web_key(id, sym, code, 0);
         return;
     }
+    web_cancel_context();
     if (sym == GDK_KEY_Escape) {
         if (files_jobs() && !dlg.action && !menu) {
             zip_cancel();

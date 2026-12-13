@@ -227,7 +227,7 @@ static void row(int x, int y, int w, const char *name, const char *v, int a, int
     rect(x + 9, y + 40, w - 18, 1, 0, LINE, .68);
 }
 static int *flags[] = {&cfg.light,    &cfg.top,     &cfg.snap,     &cfg.peek,     &cfg.dbl,      &cfg.hidden,
-                       &cfg.show_ext, &cfg.thumb,   NULL,      &cfg.invert,   &cfg.military, &cfg.fit,
+                       &cfg.show_ext, &cfg.thumb,   NULL,          &cfg.invert,   &cfg.military, &cfg.fit,
                        &cfg.restore,  &cfg.history, &cfg.bar,      &cfg.openhtml, &cfg.block,    &cfg.recent,
                        &cfg.quick,    &cfg.clock,   &cfg.download, &cfg.reduce,   &cfg.sticky,   &cfg.days,
                        &cfg.search,   &cfg.compact};

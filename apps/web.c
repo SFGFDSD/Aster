@@ -443,9 +443,43 @@ static gboolean draw_view(GtkWidget *v, cairo_t *ctx, Tab *t) {
     t->invalid = 1;
     return FALSE;
 }
-static gboolean no_native_menu(WebKitWebView *v, WebKitContextMenu *m, GdkEvent *e, WebKitHitTestResult *h,
-                               Tab *t) {
-    return TRUE;
+/* Only a real content-area right click can request this fallback. Keep
+ * the original point across IPC and reject late replies after another
+ * gesture, navigation, panel, window switch, or tab-slot reuse. */
+static struct {
+    int seq, nav, x, y;
+    guint32 time;
+} context_request;
+void web_cancel_context(void) {
+    context_request.seq = 0;
+}
+static gboolean default_menu(WebKitWebView *v, WebKitContextMenu *m, GdkEvent *e, WebKitHitTestResult *h,
+                             Tab *t) {
+    if (v != t->view || !t->seq || t == &board || t->seq != context_request.seq ||
+        t->nav != context_request.nav || !visible(t) || front() != t->owner || editing || menu ||
+        dlg.action || t->error || t->home || chrome[t->owner].panel)
+        return TRUE;
+    if (e && e->type == GDK_BUTTON_PRESS && e->button.time && e->button.time != context_request.time)
+        return TRUE;
+    web_cancel_context();
+    int flags = 0;
+    Chrome *c = &chrome[t->owner];
+    c->link[0] = 0;
+    if (h) {
+        flags = webkit_hit_test_result_get_context(h);
+        const char *href = webkit_hit_test_result_get_link_uri(h);
+        if (href) {
+            char *u = display_uri(t, href);
+            if (valid_url(u, 1))
+                STR(c->link, u);
+            g_free(u);
+        }
+    }
+    if (diagnostics && !t->priv)
+        fprintf(stderr, "[context] browser fallback win=%d flags=%d\n", t->owner, flags);
+    web_context(t->owner, W_PAGE, flags);
+    position_popup(context_request.x, context_request.y);
+    return TRUE; /* Never ask GTK to display a second, uncomposited popup. */
 }
 static gboolean later_open(gpointer s) {
     web_open(s, 1);
@@ -489,7 +523,7 @@ void upload_result(const char *p) {
     upload_id = -1;
 }
 static void link_update(WebKitWebView *v, WebKitHitTestResult *target, guint mod, Tab *t) {
-    if (!visible(t))
+    if (!visible(t) || menu)
         return;
     const char *link = webkit_hit_test_result_get_link_uri(target);
     char *u = display_uri(t, link);
@@ -628,7 +662,7 @@ static void create(Tab *t) {
     ON("web-process-terminated", crashed);
     ON("enter-fullscreen", entering);
     ON("leave-fullscreen", leaving);
-    ON("context-menu", no_native_menu);
+    ON("context-menu", default_menu);
     ON("decide-policy", policy);
     ON("create", link_popup);
     ON("run-file-chooser", choose_upload);
@@ -753,7 +787,8 @@ static void mouse(int x, int y, Event *s) {
         return;
     int previous = t->mouse;
     int changes = previous ^ s->buttons;
-    int state = modifiers | ((previous & 1) ? GDK_BUTTON1_MASK : 0) | ((previous & 2) ? GDK_BUTTON3_MASK : 0);
+    int state = modifiers | ((previous & 1) ? GDK_BUTTON1_MASK : 0) |
+                ((previous & 2) ? GDK_BUTTON3_MASK : 0) | ((previous & 4) ? GDK_BUTTON2_MASK : 0);
     GdkEvent *e;
     if (s->delta) {
         e = gdk_event_new(GDK_SCROLL);
@@ -768,6 +803,8 @@ static void mouse(int x, int y, Event *s) {
         if (down)
             gtk_widget_grab_focus(GTK_WIDGET(input_view()));
         e = gdk_event_new(down ? GDK_BUTTON_PRESS : GDK_BUTTON_RELEASE);
+        if (down && mask == 2)
+            context_request = (typeof(context_request)){t->seq, t->nav, mx, my, s->ms};
         e->button.state = state;
         e->button.time = s->ms;
         e->button.button = mask == 1 ? 1 : mask == 2 ? 3 : 2;
@@ -782,14 +819,6 @@ static void mouse(int x, int y, Event *s) {
     }
     t->mouse = s->buttons;
     send_event(e, 0);
-}
-static void copied(GtkClipboard *cb, const char *text, gpointer u) {
-    if (text && strlen(text) < sizeof clipboard && g_utf8_validate(text, -1, NULL))
-        STR(clipboard, text);
-}
-static gboolean pasted(gpointer arg) {
-    gtk_clipboard_request_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), copied, NULL);
-    return G_SOURCE_REMOVE;
 }
 void web_forward_key(int id, guint sym, int code, int down) {
     input_id = id;
@@ -810,8 +839,6 @@ void web_forward_key(int id, guint sym, int code, int down) {
     e->key.string = g_strdup(buf);
     send_event(e, 1);
     web_input_fence(view_for(id));
-    if (down && ctrl && (sym == 'x' || sym == 'X' || sym == 'c' || sym == 'C'))
-        g_timeout_add(220, pasted, NULL);
 }
 
 void web_video(Tab *tab) {
