@@ -509,9 +509,22 @@ static void winbar(int i) {
         add_hit(j == 2 ? CLOSE : j == 1 ? MAXI : MINI, 0, u, y + 4, 39, 34);
     }
 }
-static void render_win(int id) {
+/* A full desktop redraw need not re-lay out an entire stack of opaque
+ * windows. Skip only when even the shadow (12 px, 5 px down), resize zones
+ * and antialiasing fit inside the solid middle of the foreground window.
+ * Raising, moving and resizing always rebuild the hit map. This does not
+ * suspend tasks, web processes, file operations or a partially visible view. */
+static int obscured(int id, int above) {
+    if (id == above || above < 0)
+        return 0;
+    const Win *w = windows + id, *top = windows + above;
+    int edge = (top->full ? 0 : ROUND) + 14;
+    return w->x >= top->x + edge && w->x + w->w <= top->x + top->w - edge && w->y >= top->y + 10 &&
+           w->y + w->h <= top->y + top->h - 19;
+}
+static void render_win(int id, int above) {
     Win *w = windows + id;
-    if (!w->visible)
+    if (!w->visible || obscured(id, above))
         return;
     layer = id;
     int x = w->x, y = w->y, b = x + w->w, h = w->h, W = w->w;
@@ -753,7 +766,7 @@ static void frame(void) {
         paint_files(DESK);
         if (!peek)
             for (int i = 0; i < NWINDOW; i++)
-                render_win(order[i]);
+                render_win(order[i], id);
         rail();
         if (snap) {
             rect(snapbox.x + 7, snapbox.y + 7, snapbox.w - 14, snapbox.h - 14, ROUND, ACCENT, .15);
@@ -1157,7 +1170,10 @@ static void input(Event *e) {
          * and the matching release outside the view. WebKit asks for a browser
          * menu only if the document did not consume contextmenu. */
         if (q.a == W_PAGE) {
-            pick_editor(NULL);
+            /* WebKit reports its own damage. A click inside an already
+             * active view does not invalidate the whole desktop. */
+            if (editing)
+                pick_editor(NULL);
             heldweb = i;
             down.a = 0;
             web_mouse(i, e);
