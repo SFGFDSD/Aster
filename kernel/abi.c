@@ -244,7 +244,7 @@ static i64 invoke(Frame *r) {
     u64 n = r->ax, a = r->di, b = r->si, c = r->dx, d = r->r10, e = r->r8, f = r->r9;
     Desc *o = fdget(a);
     struct stat st;
-    if (n >= AS_INFO && n <= AS_CLEAN_WEB)
+    if (n >= AS_INFO && n <= AS_HOSTTEXT)
         return native(n, a, b, c, d, e, f);
     switch (n) {
         SC(exit) : SC(exit_group) : quit((a & 255) << 8, n == SYS_exit_group);
@@ -400,7 +400,7 @@ static i64 invoke(Frame *r) {
             memset(x, 0, sizeof *x);
             cpy(x->sysname, "Aster", 65);
             cpy(x->nodename, "aster", 65);
-            cpy(x->release, "0.9.0-dev.2", 65);
+            cpy(x->release, "0.10.0", 65);
             cpy(x->version, "Aster / AMD64 application ABI", 65);
             cpy(x->machine, "x86_64", 65);
             return 0;

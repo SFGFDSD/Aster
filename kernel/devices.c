@@ -119,12 +119,58 @@ void disk_io(u32 sector, u32 count, void *data, int writing) {
 }
 static u32 *fb;
 static int pitch;
-static u32 shadow[1280 * 800] AL(4096);
+/* One bounded scan-out cache, also used for restoring the software cursor.
+ * It is never exposed as a writable map to an application. */
+static u32 shadow[MODE_MAX_W * MODE_MAX_H] AL(4096);
+static int host_cursor, force_frame;
+HostLink bridge;
+static u16 dispi(unsigned index) {
+    outw(0x1ce, index);
+    return inw(0x1cf);
+}
+static void set_dispi(unsigned index, unsigned val) {
+    outw(0x1ce, index);
+    outw(0x1cf, val);
+}
+static void identify_display(void) {
+    /* Keep the firmware mode on any other card. Only accept an already live
+     * linear DISPI framebuffer at the PCI aperture used by our VBE BIOS. */
+    u32 dev = pci_find(0x80ee, 0xbeef);
+    int step = !dev;
+    if (step)
+        dev = pci_find(0x1234, 0x1111);
+    if (!dev || (pci_get(dev, 16) & ~15u) != phys(fb))
+        return;
+    u32 id = dispi(0), x = dispi(1), y = dispi(2), w = dispi(6), rows = dispi(7);
+    logk("[scan] id=%x %ux%u stride=%u rows=%u\n", id, x, y, w, rows);
+    if (!((id >= 0xb0c0 && id <= 0xb0c5) || (id >= 0xbe00 && id <= 0xbe03)) ||
+        x != (unsigned)hw.width || y != (unsigned)hw.height || w != x || pitch != hw.width ||
+        rows < y || dispi(3) != 32 || !(dispi(4) & 1))
+        return;
+    /* Conservative bound: do not assume 64 MiB just because our XML sets it. */
+    bridge.video_bytes = min((u64)rows * w * 4, 0x100000000UL - phys(fb));
+    bridge.flags |= LINK_MODE | (step ? LINK_STEP8 : 0);
+}
+static int program(int w, int h) {
+    set_dispi(4, 0);
+    set_dispi(1, w);
+    set_dispi(2, h);
+    set_dispi(3, 32);
+    set_dispi(6, w);
+    set_dispi(8, 0);
+    set_dispi(9, 0);
+    set_dispi(4, 0x41); /* enable, linear, clear scan-out */
+    return (dispi(4) & 1) && dispi(1) == w && dispi(2) == h && dispi(3) == 32 && dispi(6) == w &&
+           dispi(7) >= h;
+}
+
 static const char *arrow[] = {
     "#",         "##",        "#.#",        "#..#",        "#...#",        "#....#",        "#.....#",
     "#......#",  "#.......#", "#........#", "#.........#", "#..........#", "#...........#", "#.......#####",
     "#....#..#", "#...##..#", "#..#  #..#", "#.#   #..#",  "##     #..#",  "#      #..#",   "        ##"};
 static void pointer(int draw) {
+    if (host_cursor)
+        return;
     for (int y = hw.y; y < hw.height && y < hw.y + countof(arrow); y++) {
         const char *s = arrow[y - hw.y];
         for (int x = hw.x; x < hw.width && *s; x++, s++)
@@ -141,8 +187,11 @@ static void video_init(void) {
     hw.x = hw.width / 2;
     hw.y = hw.height / 2;
     logk("VBE linear %dx%d XRGB stride=%d at %p\n", hw.width, hw.height, pitch, fb);
-    if (hw.width > 1280 || hw.height > 800 || !hw.width)
+    if (hw.width > MODE_MAX_W || hw.height > MODE_MAX_H || hw.width < MODE_MIN_W ||
+        hw.height < MODE_MIN_H || pitch < hw.width || pitch > 8192 ||
+        !phys(fb) || phys(fb) + (u64)pitch * hw.height * 4 > 0x100000000UL)
         panic("invalid VBE mode");
+    identify_display();
     for (int y = 0; y < hw.height; y++)
         for (int x = 0; x < hw.width; x++) {
             int u = x - hw.x, v = y - hw.y;
@@ -162,13 +211,16 @@ static void blit(u32 *s, int stride, int x, int y, int w, int h) {
     h = min(h, hw.height - y);
     if (!USER_OK(s, ((h - 1) * stride + w) * 4))
         return;
+    int fresh = force_frame;
+    if (!x && !y && w == hw.width && h == hw.height)
+        force_frame = 0;
     for (int j = 0; j < h; j++) {
         u32 *d = shadow + (y + j) * hw.width + x;
         const u32 *b = s + j * stride;
         int l = 0, r = w;
-        while (l + 4 <= r && *(u64 *)(d + l) == *(u64 *)(b + l) && *(u64 *)(d + l + 2) == *(u64 *)(b + l + 2))
+        while (!fresh && l + 4 <= r && *(u64 *)(d + l) == *(u64 *)(b + l) && *(u64 *)(d + l + 2) == *(u64 *)(b + l + 2))
             l += 4;
-        while (r - 2 >= l && *(u64 *)(d + r - 2) == *(u64 *)(b + r - 2))
+        while (!fresh && r - 2 >= l && *(u64 *)(d + r - 2) == *(u64 *)(b + r - 2))
             r -= 2;
         if (r <= l)
             continue;
@@ -201,6 +253,34 @@ static void queue(Event e) {
     if (er == ew)
         er = (er + 1) & 255;
     wake();
+}
+static int resolution(u64 w, u64 h) {
+    if (!(bridge.flags & LINK_MODE))
+        return -ENODEV;
+    if (w < MODE_MIN_W || h < MODE_MIN_H || w > MODE_MAX_W || h > MODE_MAX_H ||
+        w * h * 4 > bridge.video_bytes || ((bridge.flags & LINK_STEP8) && w % 8))
+        return -EINVAL;
+    if (w == (u64)hw.width && h == (u64)hw.height)
+        return 0;
+    /* Do not split a gesture, or interpret queued clicks in a new coordinate space. */
+    if (hw.buttons || has_event())
+        return -EAGAIN;
+    pointer(0);
+    if (!program(w, h)) {
+        int restored = program(hw.width, hw.height);
+        logk("[scan] rejected %ux%u restore=%d\n", (u32)w, (u32)h, restored);
+        force_frame = 1;
+        if (!restored)
+            bridge.flags &= ~(LINK_MODE | LINK_FIT);
+        return -EIO;
+    }
+    hw.x = hw.x * w / hw.width;
+    hw.y = hw.y * h / hw.height;
+    pitch = hw.width = w;
+    hw.height = h;
+    force_frame = 1; /* never compare against pixels from the old geometry */
+    logk("[scan] applied %dx%d XRGB stride=%d\n", hw.width, hw.height, pitch);
+    return 0;
 }
 static void kcmd(u16 port, u8 v) {
     for (int i = 0; i < 10000 && (inb(0x64) & 2); i++)
@@ -244,7 +324,26 @@ static void input_init(void) {
     mouse(0xf4);
     logk("PS/2 keyboard + mouse (%d byte)\n", 3 + wheel);
 }
+/* VMMDev supplies position; the PS/2 device remains the ordered source
+ * of button transitions and wheel ticks, also when integration is active. */
+static int position(int force) {
+    int x = hw.x, y = hw.y;
+    int absolute = vbox_position(&x, &y, force);
+    int hide = absolute == 2;
+    if (hide != host_cursor || x != hw.x || y != hw.y) {
+        pointer(0);
+        hw.x = x;
+        hw.y = y;
+        rest_x = rest_y = 0;
+        host_cursor = hide;
+        pointer(1);
+        queue((Event){.type = 1, .x = x, .y = y, .buttons = hw.buttons});
+    }
+    return absolute;
+}
 static void input_tick(void) {
+    if (bridge.flags & LINK_MOUSE)
+        position(0);
     for (int i = 0; i < 128; i++) {
         int s = inb(0x64);
         if (!(s & 1))
@@ -268,16 +367,18 @@ static void input_tick(void) {
         mc = 0;
         int dx = mp[1] - ((mp[0] & 16) ? 256 : 0), dy = mp[2] - ((mp[0] & 32) ? 256 : 0);
         int scroll = wheel ? (int8_t)(mp[3] << 4) >> 4 : 0;
-        pointer(0);
-        rest_x += dx * pointer_gain;
-        rest_y += dy * pointer_gain;
-        dx = rest_x / 100;
-        dy = rest_y / 100;
-        rest_x -= 100 * dx;
-        rest_y -= 100 * dy;
-        hw.x = max(0, min(hw.width - 1, hw.x + dx));
-        hw.y = max(0, min(hw.height - 1, hw.y - dy));
-        pointer(1);
+        if (!(bridge.flags & LINK_MOUSE) || !position(1)) {
+            pointer(0);
+            rest_x += dx * pointer_gain;
+            rest_y += dy * pointer_gain;
+            dx = rest_x / 100;
+            dy = rest_y / 100;
+            rest_x -= 100 * dx;
+            rest_y -= 100 * dy;
+            hw.x = max(0, min(hw.width - 1, hw.x + dx));
+            hw.y = max(0, min(hw.height - 1, hw.y - dy));
+            pointer(1);
+        }
         int btn = mp[0] & 7;
         queue((Event){
             .type = btn == hw.buttons ? 1 : 3, .x = hw.x, .y = hw.y, .buttons = btn, .delta = scroll});
@@ -371,12 +472,23 @@ void devices_init(void) {
     ide_init();
     input_init();
     sound_init();
+    vbox_start();
 }
 void dev_tick(void) {
     input_tick();
 }
 i64 native(int op, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f) {
     switch (op) {
+        case AS_LINK:
+            if (P->pid != 1)
+                return -EPERM;
+            if (b != sizeof bridge || !USER_OK(a, sizeof bridge))
+                return -EINVAL;
+            vbox_sync();
+            memcpy((void *)a, &bridge, sizeof bridge);
+            return 0;
+        case AS_RESOLUTION: return P->pid == 1 ? resolution(a, b) : -EPERM;
+        case AS_HOSTTEXT: return P->pid == 1 ? shared_text(a, b, c) : -EPERM;
         case AS_CLEAN_WEB: return P->pid == 1 ? clean_web(a, b) : -EPERM;
         case AS_DISKUSE: return diskuse(a, (Usage *)b);
         case AS_VOLUMES: return volumes((Volume *)a, b);

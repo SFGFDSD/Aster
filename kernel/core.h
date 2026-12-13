@@ -214,6 +214,13 @@ extern Task tasks[MAXTASK], *cur;
 #define P (cur->p)
 #define VMNOW (P->vm)
 extern Info hw;
+extern HostLink bridge;
+void vbox_start(void);
+void vbox_sync(void);
+int vbox_position(int *, int *, int force);
+int vbox_submit(void *packet, unsigned bytes, unsigned function);
+void shared_tick(void);
+i64 shared_text(u64 command, u64 data, u64 bytes);
 extern u64 wall;
 extern int nfree, ntotal, io_epoch;
 extern u32 random32(void);

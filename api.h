@@ -33,8 +33,22 @@ enum {
     AS_VOLUMES,
     AS_DISKUSE,
     AS_QUERY,
-    AS_CLEAN_WEB
+    AS_CLEAN_WEB,
+    AS_LINK,
+    AS_RESOLUTION,
+    AS_HOSTTEXT
 };
+/* Only the desktop can access the integration channel. Keep the original
+ * AS_QUERY layout and text/file clipboards independent. */
+enum { LINK_MODE = 1, LINK_HOST = 2, LINK_FIT = 4, LINK_MOUSE = 8, LINK_ABS = 16, LINK_STEP8 = 32 };
+enum { MODE_MIN_W = 800, MODE_MIN_H = 600, MODE_MAX_W = 3840, MODE_MAX_H = 2160 };
+enum { TEXT_BEGIN = 1, TEXT_END, TEXT_SEND, TEXT_TAKE };
+enum { TEXT_OFF, TEXT_OPENING, TEXT_READY, TEXT_ERROR };
+#define HOST_TEXT_BYTES (128u * 1024u) /* UTF-16LE including the final zero */
+typedef struct {
+    unsigned flags, video_bytes, hint_w, hint_h, hint_serial;
+    unsigned text_state, text_in, text_out, text_error;
+} HostLink;
 typedef struct {
     int width, height, x, y, buttons, ram_total, ram_free;
     uint32_t ip, gw, rx, tx, played;

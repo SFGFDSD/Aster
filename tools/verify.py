@@ -62,7 +62,7 @@ def profile(path):
     one("Memory", RAMSize="2048")
     one("LongMode", enabled="true")
     one("ExtraDataItem", name="CustomVideoMode1", value="1280x800x32")
-    one("Display", controller="VBoxVGA", VRAMSize="32", accelerate3D="false")
+    one("Display", controller="VBoxVGA", VRAMSize="64", accelerate3D="false")
     one("BIOS")
     one("IOAPIC", enabled="true")
     one("RTC", localOrUTC="UTC")
@@ -222,7 +222,7 @@ if __name__ == "__main__":
     ap.add_argument(
         "--profile",
         action="store_true",
-        help="also validate a pristine 0.9 VirtualBox profile (requires --vm)",
+        help="also validate a pristine 0.10 VirtualBox profile (requires --vm)",
     )
     ap.add_argument("--system", type=Path, metavar="ID_FILE", help="compare the fixed sector SHA256")
     mode = ap.add_mutually_exclusive_group()
