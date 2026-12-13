@@ -114,8 +114,21 @@ int main(int argc, char **argv) {
     F->pfnUtf8Free(where);
     F->pfnUtf16Free(cfg);
     printf("Isolated settings verified: %u MiB recompiler %u\n", mb, engine);
+    /* This is a headless controller. A separate VirtualBoxVM GUI may attach
+     * to the lab machine for window-manager and full-screen testing. */
+    F->pfnUtf8ToUtf16("headless", &name);
+    CHECK(ISession_SetName(session, name));
+    F->pfnUtf16Free(name);
     CHECK(IMachine_LockMachine(vm, session, LockType_VM));
     CHECK(ISession_get_Console(session, &console));
+    /* There is no local window in this runner. Reply to the same SDK
+     * question as a headless session, so --separate can present a real UI. */
+    IEventSource *eventsFrom = NULL;
+    IEventListener *headless = NULL;
+    PRUint32 type = VBoxEventType_OnCanShowWindow;
+    CHECK(IConsole_GetEventSource(console, &eventsFrom));
+    CHECK(IEventSource_CreateListener(eventsFrom, &headless));
+    CHECK(eventsFrom->lpVtbl->RegisterListener(eventsFrom, headless, 1, &type, 0));
     CHECK(IConsole_PowerUp(console, &pr));
     BOOL ok = 0;
     while (!ok) {
@@ -137,9 +150,22 @@ int main(int argc, char **argv) {
     while (instructions && time(NULL) - start < 1800) {
         PRUint32 state;
         events(26);
+        IEvent *ev = NULL;
+        if (SUCCEEDED(IEventSource_GetEvent(eventsFrom, headless, 0, &ev)) && ev) {
+            ICanShowWindowEvent *show = NULL;
+            const nsID iid = ICANSHOWWINDOWEVENT_IID;
+            if (SUCCEEDED(IEvent_QueryInterface(ev, &iid, (void **)&show)) && show) {
+                ICanShowWindowEvent_AddVeto(show, NULL);
+                ICanShowWindowEvent_Release(show);
+                puts("No runner UI; separate console requested");
+            }
+            IEventSource_EventProcessed(eventsFrom, headless, ev);
+            IEvent_Release(ev);
+        }
         CHECK(IConsole_GetState(console, &state));
         if (state == MachineState_PoweredOff) {
             puts("PoweredOff");
+            events(6500); /* let a separate GUI detach before releasing its session */
             break;
         }
         if (state == MachineState_Aborted)
@@ -185,6 +211,9 @@ stop:;
             IProgress_Release(pr);
         }
     }
+    IEventSource_UnregisterListener(eventsFrom, headless);
+    IEventListener_Release(headless);
+    IEventSource_Release(eventsFrom);
     IDisplay_Release(display);
     IMouse_Release(mouse);
     IKeyboard_Release(keys);
