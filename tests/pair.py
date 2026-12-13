@@ -3,7 +3,8 @@
 no network or in-guest back doors. Optional third-party local page is NOT shipped.
 """
 
-import argparse, sys, subprocess, zlib
+import argparse, sys, subprocess, zlib, json
+from PIL import Image, ImageChops, ImageStat
 from pathlib import Path
 from driver import VM, sha, require
 from journey import inspect, DOCS, snap, webpage, R
@@ -14,7 +15,37 @@ MANY = b"mode=many\ncount=2\n2.jpg 11581 ebddba7e\n10.jpg 11848 888773b2\n"
 ONE = b"mode=one\ncount=1\n10.jpg 11848 888773b2\n"
 
 
-def run(image, out, case, fixtures=None, page=None, pace=1, ram=1040):
+def verify_reader(test, photos):
+    """Compare a 814 x 424 region of real pixels to all three candidates.
+    Only the pinned offline page in the default 1280 x 800 VM uses this scale.
+    An icon, two placeholders, or one photo repeated cannot satisfy the check.
+    """
+    report = {}
+    for step in (2, 10):
+        with Image.open(test / f"item-{step}.png") as png:
+            require(png.size == (1280, 800), "wrong mode for this reader")
+            actual = png.convert("RGB").crop((235, 203, 1049, 627))
+        errors = {}
+        for n in (1, 2, 10):
+            with Image.open(photos / f"{n}.jpg") as jpg:
+                sample = (
+                    jpg.convert("RGB")
+                    .resize((900, 563), Image.Resampling.BILINEAR)
+                    .crop((42, 27, 856, 451))
+                )
+            delta = ImageChops.difference(actual, sample)
+            errors[n] = round(sum(ImageStat.Stat(delta).mean) / 3, 4)
+        report[step] = errors
+        print("Viewer", step, "mean absolute RGB error, 0–255:", errors)
+    (test / "comparison.json").write_text(json.dumps(report, indent=2) + "\n")
+    for step, errors in report.items():
+        require(
+            errors[step] < 4 and all(v > 10 for n, v in errors.items() if n != step),
+            "reader did not show both expected pictures; inspect frames",
+        )
+
+
+def run(image, out, case, fixtures=None, page=None, pace=1, ram=1040, button=False):
     digest = sha(image)
     out.mkdir(mode=0o700)
     app = case == "app"
@@ -98,7 +129,10 @@ def run(image, out, case, fixtures=None, page=None, pace=1, ram=1040):
         u.move(1053, 525)
         snap(u, "selected")
         m = u.mark()
-        u.keys("ret")
+        if button:
+            u.click(1006 + off, 639 + off)
+        else:
+            u.keys("ret")
         snap(u, "receipt", 1.9 if real else 1.25)
         u.until(r"\[picker\] submitted count=2", m, 8)
         if real:
@@ -141,7 +175,9 @@ def run(image, out, case, fixtures=None, page=None, pace=1, ram=1040):
                 state.files[k] == v and state.attrs[k] == before.attrs[k],
                 "source changed " + repr(k),
             )
-    if not real:
+    if real:
+        verify_reader(test, photos)
+    else:
         got = {
             k[len(DOCS + b"Downloads/") :].decode(): v
             for k, v in state.files.items()
@@ -162,6 +198,7 @@ if __name__ == "__main__":
     a.add_argument("case", choices=["tab", "app", "web"])
     a.add_argument("--fixtures", type=Path)
     a.add_argument("--page", type=Path)
+    a.add_argument("--button", action="store_true", help="use Confirm instead of Enter")
     a.add_argument("--pace", type=float, default=1)
     a.add_argument("--ram", type=int, default=1040)
     run(**vars(a.parse_args()))
