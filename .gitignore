@@ -24,3 +24,15 @@ node_modules/
 out/
 release/
 Evidence/
+# Local delivery, signing material and user profiles are not source.
+*.7z
+*.zip
+*.tar
+*.bundle
+*.flac
+*.pem
+*.p12
+*.pfx
+*.key
+.env*
+*.sqlite*

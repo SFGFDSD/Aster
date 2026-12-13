@@ -1,0 +1,9 @@
+# Keep hashed samples and Unix build inputs byte-identical on Git for Windows.
+* text=auto eol=lf
+*.xz binary
+*.webp binary
+*.png binary
+*.jpg binary
+*.pdf binary
+*.flac binary
+*.bin binary
