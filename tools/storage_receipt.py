@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rebuild the Chinese offline reading card for this exact dev.1 experiment.
+"""Rebuild the Chinese offline reading card for this exact dev.2 experiment.
 Use the complete, already checked Evidence folder and a new .html filename.
 The two embedded PNGs are original QEMU captures, not a mock desktop. This
 is a fixed lab report, not a general-purpose converter or a test verdict.
@@ -9,11 +9,11 @@ from pathlib import Path
 import argparse, base64, hashlib, json, sys
 
 SOURCE = Path(__file__).resolve().parents[1]
-DISK = "036e305fd13e785151cb6e550c69e97d3635094934bff2b6a8acac44ce3a1367"
+DISK = "5c1cff895ed72907b375b38e08705a0aa75369dad02691bae3941d840ad3aaf5"
 PAGE = "d22609aba20a9fef32298eb185f2a18bd228b207a16ef959829de52be9c510d6"
 IMAGES = {
-    "write": (28, "144f89c76b832010e5c2a00594bc7acd2b11c03f6f6ab62b98ca4352eb27564a"),
-    "cold": (31, "9fb62fe657b069504b41e09515ac12b718aea13a77fcf4768f563599c654634f"),
+    "write": (26, "0ff2ac1bb89a6d88f4cf23f8e2fa0e6977f7d41d4b0d016208fc22ea2bf1f17d"),
+    "cold": (29, "d7fb95cef95bf9a23674ec47319fed1ac5ed42b68a49313dd2f2684e58708480"),
 }
 
 
@@ -33,7 +33,7 @@ def verified(p, expected):
 def render(evidence, out):
     if evidence.is_symlink() or not evidence.is_dir() or out.suffix != ".html":
         raise ValueError("use checked Evidence and a NEW .html path")
-    base = evidence / "QEMU/Q102-echo"
+    base = evidence / "QEMU/echo"
     verified(SOURCE / "examples/IndexedDB.html", PAGE)
     manifest = json.loads(data(base / "input/manifest.json"))
     if manifest["base_sha256"] != DISK or not any(
@@ -53,7 +53,7 @@ def render(evidence, out):
         raise ValueError("incomplete template")
     with out.open("xb") as stream:
         stream.write(page.encode("utf-8"))
-    print("Embedded two checked dev.1 PNGs:", out)
+    print("Embedded two checked dev.2 PNGs:", out)
 
 
 if __name__ == "__main__":

@@ -1,282 +1,155 @@
 #!/usr/bin/env python3
-"""Offline consistency check of the supplied evidence against this checkout.
-Only reads trusted, already extracted directories. No VMs or external websites.
-An archive can correctly document a failed trial; integrity is NOT a pass grade.
+"""Read a trusted, extracted dev.2 Evidence folder. No VM boots, imports from
+that folder, network calls, uploaded logs, or guest HTML execution. The dev.1
+report used a different layout; check that with the matched dev.1 checkout.
+Consistency is not a signature or a general pass/fail test for a desktop.
 """
 
-import argparse, csv, io, json, re, sys
+import argparse, hashlib, json, re, sys
 from pathlib import Path
+from PIL import Image
 from evidence import inventory, need, sha, summary
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def table(p):
-    return list(csv.DictReader(io.StringIO(p.read_text(encoding="utf8")), delimiter="\t"))
+BOX = (303, 415, 964, 543)
 
 
 def read(p):
     return json.loads(p.read_bytes())
 
 
-def audio(folder, label, expected_frames):
-    import soundfile
-    import hashlib
-    import numpy as np
-
-    key = ("tones" if label in (80, 106) else "orbit") + str(label)
-    with soundfile.SoundFile(folder / (key + ".flac")) as f:
-        need(f.channels == 2 and f.samplerate == 44100 and f.subtype == "PCM_16", key)
-        need(0 < len(f) <= 75 * 44100, "unexpected frame count")
-        samples = f.read(dtype="int16").astype("<i2", copy=False)
-    frames = len(samples)
-    active = int((samples != 0).any(axis=1).sum())
-    digest = hashlib.sha256(samples.tobytes()).hexdigest()
-    row = (folder / ("pcm%d.log" % label)).read_text(encoding="utf8")
-    need(f"44100 Hz {frames} frames, nonzero {active} {digest}" in row, key + " PCM mismatch")
-    if expected_frames:
-        need(
-            frames == expected_frames["frames"]
-            and active == expected_frames["nonzero_frames"]
-            and expected_frames["rate"] == 44100
-            and expected_frames["channels"] == 2,
-            "different capture",
-        )
-    print(key, frames, "stereo frames, PCM SHA-256", digest)
-    if key.startswith("orbit"):
-        # State all long runs of simultaneous exact zeros between samples with
-        # signal. Do not splice them out, locally re-align, or rescore the clip.
-        nz = np.flatnonzero((samples != 0).any(axis=1))
-        gaps = np.diff(nz) - 1
-        print(
-            "  internal stereo zero runs >8 frames (start, count)",
-            [(int(nz[i] + 1), int(gaps[i])) for i in np.flatnonzero(gaps > 8)[:24]],
-        )
+def compare(before, after, digest):
+    for p in before, after:
+        with Image.open(p) as im:
+            need(im.size == (1280, 800) and im.format == "PNG", p)
+            rgb = im.convert("RGB").crop(BOX).tobytes()
+        need(hashlib.sha256(rgb).hexdigest() == digest, "record panel differs: " + str(p))
 
 
-# These are reference scripts for earlier measurements only. Never execute
-# any files supplied in an evidence archive, even if their hashes match.
-PREVIOUS = {
-    "Q76": ("replica", "2879ac13ce110b4f43d9e277d44e6aedcbfc127328e6e5f7eed361f893de531a"),
-    "Q86": ("dbcase", "929c9dba9a26b1aca4db740b5a0fc6bbb664e6ef3031e28b73b6c5fb51db8558"),
-}
-
-
-def storage(dirs, clean):
-    """Compare the synthetic HTTP response stream, S5 markers and receipts.
-    Does not open any guest database or infer correctness of the fixture.
-    """
-    base = dirs["Q94"]
-    values = read(base / "tokens.json")
-    need(
-        set(values) == {"Amber", "Birch", "ordinary", "private"}
-        and all(type(i) is int and 0 < i < 2**32 for i in values.values()),
-        "bad synthetic values",
-    )
-    a, b, o, p = (values[k] for k in ("Amber", "Birch", "ordinary", "private"))
-    need(len({a, b, o}) == 3, "unexpected token reuse")
-
-    def events(folder):
-        log = (folder / "actions.log").read_text(encoding="utf-8")
-        metrics = read(folder / "metrics.json")
-        need(len(metrics["S5"]) == 1 and metrics["S5"][0]["forced"] == 0, "storage shutdown")
-        return [
-            (k, v, int(n))
-            for k, v, n in re.findall(r" IDB ([A-Za-z]+) ([a-zA-Z-]+) ([0-9]+)$", log, re.M)
-        ]
-
-    ae = ("Amber", "empty", 0)
-    be = ("Birch", "empty", 0)
-    av = ("Amber", "verified", a)
-    bv = ("Birch", "verified", b)
-    need(
-        events(base / "work")
-        == [
-            ae,
-            ("Amber", "committed", o),
-            ("Amber", "bytes", o),
-            ("Birch", "ordinary-Amber", o),
-            ae,
-            ("Amber", "committed", a),
-            av,
-            av,
-            ("Amber", "abort-explicit", 0),
-            av,
-            ("Amber", "abort-QuotaExceededError", 0),
-            av,
-            be,
-            ("Birch", "committed", b),
-            bv,
-        ],
-        "work sequence",
-    )
-    need(events(base / "cold") == [ae, av, bv] and events(base / "after") == [ae, bv], "cold sequences")
-    need(
-        events(base / "live") == [av, ae, bv, be, ("Birch", "committed", p), ("Birch", "bytes", p), be]
-        and not events(base / "full"),
-        "clear, private or full sequence",
-    )
-    restore = dirs["Q103"]
-    need(events(restore / "cold") == [av, bv], "restored sequence")
-    pre = read(restore / "plan/plan.json")
-    done = read(restore / "machine/manifest.json")
-    backup = read(restore / "inventory/manifest.json")
-    source = read(base / "cold/test.json")["input"]
-    need(
-        source == read(base / "live/test.json")["input"] == pre["input_sha256"] == done["input_sha256"],
-        "rebuild source identity",
-    )
-    need(
-        clean == pre["base_sha256"] == done["base_sha256"] == read(base / "work/test.json")["input"],
-        "clean image identity",
-    )
-    need(
-        pre["entries"] == done["entries"]
-        and backup["entries"] == [dict(x, member=x["path"]) for x in pre["entries"]],
-        "personal volume inventory",
-    )
-    for d in (dirs["Q102"], dirs["Q83"] / "echo"):
-        echo = read(d / "input/manifest.json")["entries"]
-        need(
-            any(
-                x["path"] == "Inbox/IndexedDB.html"
-                and x["sha256"] == sha(ROOT / "examples/IndexedDB.html")
-                for x in echo
-            ),
-            "sample not identical",
-        )
-        for step in ("write", "cold"):
-            m = read(d / step / "metrics.json")
-            need(
-                not m["e1000"] and len(m["S5"]) == 1 and not m["S5"][0]["forced"],
-                "unexpected echo configuration or exit",
-            )
-    print(
-        "Matched two application tokens across S5 and rebuild; checked manifests and two offline sample pairs."
-    )
-
-
-def check(root, with_audio):
-    need(root.is_dir() and not root.is_symlink(), "expected an evidence directory")
+def check(root):
+    need(root.is_dir() and not root.is_symlink(), "expected extracted Evidence folder")
     root = root.resolve()
-    sub = root / "QEMU"
-    need(inventory(root) == (root / "SHA256SUMS").read_bytes(), "manifest mismatch")
-    for name in ("BASE08.id", "IMAGE.sha256", "SYSTEM.id", "CONTENTS.tsv"):
-        need(sha(ROOT / "docs" / name) == sha(root / "Identity" / name), name)
-    scripts = table(sub / "scripts.tsv")
-    dirs = {}
-    runs = table(sub / "runs.tsv")
-    for row in scripts:
-        label, key = row["run"], row["test"]
+    sums = root / "SHA256SUMS"
+    need(not sums.is_symlink() and inventory(root) == sums.read_bytes(), "file list or checksum")
+    for name in ("SYSTEM.id", "IMAGE.sha256", "CONTENTS.tsv"):
+        need(sha(ROOT / "docs" / name) == sha(root / name), name)
+    clean = (ROOT / "docs/IMAGE.sha256").read_text("ascii").split()[0]
+    q = root / "QEMU"
+    runs = read(q / "runs.json")
+    required = {
+        "echo": {"write", "cold"},
+        "selection": {"work"},
+        "previous": {"read"},
+        "focus": {"work"},
+        "guard": {"work", "cold"},
+        "limit_ui": {"work"},
+        "readonly": {"work"},
+        "store_restore": {"cold"},
+        "context": {"files", "cold", "manual"},
+        "indexed": {"work", "cold", "after", "live", "full"},
+    }
+    need(required.keys() <= runs.keys(), "missing trial")
+    folders = set()
+    for name, info in runs.items():
+        need(re.fullmatch("[a-z_]+", name), "script name")
         need(
-            re.fullmatch(r"Q[0-9]+", label) and re.fullmatch("[a-z_]+", key) and label not in dirs,
-            "script key",
+            sha(ROOT / "tests" / (name + ".py")) == info["script_sha256"], "different script: " + name
         )
-        if label in PREVIOUS:
-            old, digest = PREVIOUS[label]
+        need(required.get(name, set()) <= set(info["steps"]), "missing boot: " + name)
+        for key in info["steps"]:
+            need(re.fullmatch("[a-zA-Z0-9_-]+", key), "invalid stage")
+            d = q / name / key
+            need(d not in folders, "duplicate")
+            folders.add(d)
+            m = summary(d)
+            need(m == read(d / "metrics.json"), "statistics: " + str(d))
             need(
-                old == key and sha(root / "Before" / (old + ".py.txt")) == digest,
-                "historical reference script",
+                m["boots"] == 1
+                and m["reboots"] == 0
+                and len(m["S5"]) == 1
+                and not m["S5"][0]["forced"],
+                "not one normal S5 per process",
             )
-        else:
-            digest = sha(ROOT / "tests" / (key + ".py"))
-        need(digest == row["script_sha256"], "mismatched test " + key)
-        dirs[label] = sub / (label + "-" + key)
-        need(dirs[label].is_dir(), label)
+            s = (d / "serial.log").read_text(errors="replace")
+            need(
+                "0.9.0-dev.2 Fold" in s
+                and not re.search("!! ASTER|exception |WebProcess terminated|PANIC", s),
+                "guest error",
+            )
+            if name == "context":
+                need("[context]" not in s, "custom page unexpectedly requested fallback")
+            if name == "selection":
+                need(
+                    "[context] browser fallback win=0 flags=130" in s,
+                    "selection fallback not exercised",
+                )
+    need(folders == {p.parent for p in q.rglob("test.json")}, "unindexed run")
+    idx = q / "indexed"
+    tokens = read(idx / "tokens.json")
+    need(read(idx / "work/test.json")["input"] == clean, "unexpected base VM")
     need(
-        {"Q%d" % n for n in [*range(59, 87), *range(93, 108)]} <= set(dirs),
-        "incomplete dev.1 script index",
+        set(tokens) == {"ordinary", "private", "Amber", "Birch"}
+        and len(set(tokens.values())) == 4
+        and all(type(n) == int and 0 < n < 2**32 for n in tokens.values()),
+        "fixture ids",
     )
-    singles = {"Q80", "Q106"}
-    for label in singles:
+    for step, expected in {
+        "work": [("Amber", "verified"), ("Birch", "verified")],
+        "cold": [("Amber", "verified"), ("Birch", "verified")],
+        "after": [("Amber", "empty"), ("Birch", "verified")],
+        "live": [("Amber", "empty"), ("Birch", "verified"), ("Birch", "bytes")],
+    }.items():
+        actions = (idx / step / "actions.log").read_text()
+        for label, status in expected:
+            value = 0 if status == "empty" else tokens["private" if status == "bytes" else label]
+            need(f"IDB {label} {status} {value}\n" in actions, "unexpected fixture response: " + step)
+    actions = (q / "store_restore/cold/actions.log").read_text()
+    for label in ("Amber", "Birch"):
+        need(f"IDB {label} verified {tokens[label]}\n" in actions, "restore mismatch")
+    for key in ("abort-explicit", "abort-QuotaExceededError"):
         need(
-            dirs[label].name == label + "-tones" and (dirs[label] / "serial.log").is_file(),
-            "standalone tone test",
+            f"IDB Amber {key} 0\n" in (idx / "work/actions.log").read_text(), "missing negative case"
         )
-    need({r["run"] for r in runs} == set(dirs) - singles, "missing runs")
-    indexed = set()
-    captures = {}
-    reparsed = external = 0
-    for row in runs:
-        label = row["run"]
-        rel = Path(row["path"])
-        path = dirs[label] / rel
-        need(
-            not rel.is_absolute() and ".." not in rel.parts and path not in indexed,
-            "path or duplicate",
-        )
-        indexed.add(path)
-        cfg = read(path / "test.json")
-        m = read(path / "metrics.json")
-        need(
-            cfg["input"] == row["input_sha256"] == m["input_sha256"]
-            and re.fullmatch(r"[a-f0-9]{64}", cfg["input"]),
-            label + " input",
-        )
-        argv = cfg["argv"]
-        s5 = ";".join(str(x["generation"]) + "/" + str(x["forced"]) for x in m["S5"]) or "-"
-        need(
-            row["S5_generation/forced"] == s5
-            and int(row["boots"]) == m["boots"]
-            and int(row["reset"]) == m["reboots"]
-            and len(m["commits"]) == int(row["commits"]),
-            label + " event count",
-        )
-        need(
-            row["MiB"] + "M" == argv[argv.index("-m") + 1]
-            and int(row["MiB"]) == m["ram_MiB"]
-            and int(row["E1000"]) == m["e1000"]
-            and row["CPU"] == argv[argv.index("-cpu") + 1]
-            and row["RTC"] == argv[argv.index("-rtc") + 1],
-            label + " profile",
-        )
-        if label == "Q82":
-            need(
-                path.parent.name == "Q82-network"
-                and {v.name for v in path.iterdir()} == {"test.json", "metrics.json"},
-                "unexpected external-site data",
-            )
-            external += 1
-            continue
-        # serial_sha256 identifies the unedited original, not the scrubbed log.
-        # No WAV files are distributed. Verify the other fields from the logs.
-        parsed = summary(path)
-        for name in ("device_capture", "serial_sha256"):
-            parsed.pop(name, None)
-        if "device_capture" in m:
-            captures[label] = m["device_capture"]
-        need(
-            parsed == {k: v for k, v in m.items() if k not in ("serial_sha256", "device_capture")},
-            "metrics differ in " + str(path.relative_to(root)),
-        )
-        reparsed += 1
+    serial = (idx / "work/serial.log").read_text()
+    for i in (101, 102):
+        need(f"[icon] app={i} 64x64 persistent=1" in serial, "no icon record")
+    base = q / "echo"
+    m = read(base / "input/manifest.json")
     need(
-        indexed
-        == {p.parent for p in sub.rglob("metrics.json")}
-        == {p.parent for p in sub.rglob("test.json")},
-        "unindexed configuration or metrics",
+        m["base_sha256"] == clean
+        and any(
+            row["path"] == "Inbox/IndexedDB.html"
+            and row["sha256"] == sha(ROOT / "examples/IndexedDB.html")
+            for row in m["entries"]
+        ),
+        "offline HTML or image",
+    )
+    for step in ("write", "cold"):
+        need(not read(base / step / "metrics.json")["e1000"], "expected offline experiment")
+    compare(
+        base / "write/result.png",
+        base / "cold/result.png",
+        "437dd068098b5a27c92e4a97291deada32c9bbb0b559b716027186e0047c8719",
+    )
+    compare(
+        q / "previous/before.png",
+        q / "previous/read/result.png",
+        "c87ce190d243157df5ef87604495f3dfb8bf8808f7d01ea6813e16d713d5b2ce",
     )
     print(
-        len(scripts),
-        "matching script hashes;",
-        reparsed,
-        "runs reparsed;",
-        external,
-        "external run(s) with no original media/logs.",
+        "PASS checksums,",
+        len(runs),
+        "matching test scripts,",
+        len(folders),
+        "normal shutdowns, event markers and both pairs of database panels",
     )
-    storage(dirs, (root / "Identity/IMAGE.sha256").read_text(encoding="ascii").split()[0])
-    if with_audio:
-        for n in (64, 79, 80, 104, 105, 106, 107):
-            audio(root / "Audio", n, None if n in (80, 106) else captures["Q%d" % n])
-    print("Consistent records, not a signature, safety assessment or test verdict.")
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("folder", type=Path)
-    p.add_argument("--audio", action="store_true", help="also need full Evidence, soundfile and NumPy")
     a = p.parse_args()
     try:
-        check(a.folder, a.audio)
-    except (ValueError, TypeError, OSError, KeyError, RuntimeError, ImportError) as e:
+        check(a.folder)
+    except (OSError, TypeError, KeyError, ValueError, AssertionError) as e:
         sys.exit("Stopped: " + str(e))
