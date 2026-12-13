@@ -34,7 +34,7 @@ BASE = Path(__file__).resolve().parent
 DEV1 = "583e1b0416f74310e46d24c5e8bae12755a1c727ead03a8b59a3ecb9577169ce"
 DEV2 = "602614ef99e867b8ebdf5ca2df0271da7175cdc2c8e68a74217fd9e648622b6b"
 
-FOLD = "73dde914f86821c73a638ee3002faf154b28d08770fb1a3cb851bfab3d5138ac"
+FOLD = "992d698befa5857f91d4e35093e227a6fb612ba9a8b67c2ffd182701f01cafb1"
 UPGRADES = {"upgrade-dev1": DEV1, "upgrade-dev2": DEV2}
 
 
