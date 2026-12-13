@@ -476,6 +476,12 @@ void devices_init(void) {
 }
 void dev_tick(void) {
     input_tick();
+    /* A host can request the text we already offered while pid 1 is
+     * rendering, blocked on I/O or asleep. Don't make the host wait for
+     * the next desktop AS_LINK. This is the same non-reentrant device
+     * tick used for PS/2, on our single CPU. No new sharing permission. */
+    if (bridge.flags & LINK_HOST)
+        shared_tick();
 }
 i64 native(int op, u64 a, u64 b, u64 c, u64 d, u64 e, u64 f) {
     switch (op) {
