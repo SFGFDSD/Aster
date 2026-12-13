@@ -49,10 +49,10 @@ sha256sum "$WORK/kernel.bin" "$WORK/aster" "$WORK/aster.raw"
 (
   cd "$WORK"
   sha256sum -c - <<'ASTER_REFERENCE'
-957900afe56b55afdfd7d1e1a22827a713ef9294eb4396e1f6f9627c86f4facf  kernel.bin
-ece724f08c12165760531dae36c72802b2958b8bd68878e1c4bda0a4d1245fa4  aster
+9f563e4128771008cf8535f101b823938939cd0520c2569ec9bb1f732fc8f185  kernel.bin
+1baa96bebcdd742bd3da10ec198092fa6ec1ba95d83dd31c4c0297dc2b3614a6  aster
 45e45d2e03fdbc3195aef19d528f705ee350d9530100bc95d478d08b89933fd4  libgstastersink.so
-9133d87265101c90613ec0001b8587f64b1f4e6dbfe5da1ac1d35ee1a29da78a  aster.raw
+3ed0240703d756e8ba1acc31c4ae8e313385eff212fbc526ebc496014e59e7cb  aster.raw
 ASTER_REFERENCE
 )
 ```
