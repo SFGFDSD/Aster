@@ -147,7 +147,7 @@ def execute(vm, transfer, d, old, ram, pace):
     # The new Inbox container takes the actual transfer time, independent of
     # its children. Validate each of the 14 input timestamps, not that clock.
     require(all(r["mtime_utc"] == 1709222399 for r in after["entries"][1:]), "wrong member mtime")
-    a = j / "input/Aster-0.9.vdi"
+    a = j / "input/Aster-0.10.0.vdi"
     cmd("verify.py", "--system", sid, "--vm", a.with_suffix(".vbox"), a)
     exercise(a, j, ram, pace, kit)
     cmd("check_exchange.py", "verify", j / "sent")
@@ -170,7 +170,7 @@ def execute(vm, transfer, d, old, ram, pace):
         opts = ["--source-system", bid, "--system", sid]
         cmd("transfer.py", "migrate", old, img, d / "plan08", *opts, "--plan")
         cmd("transfer.py", "migrate", old, img, d / "migrated", *opts)
-        target = d / "migrated/Aster-0.9.vdi"
+        target = d / "migrated/Aster-0.10.0.vdi"
         cmd("verify.py", "--system", sid, "--vm", target.with_suffix(".vbox"), target)
         z = inspect(target)[2]
         require(
@@ -198,7 +198,7 @@ def execute(vm, transfer, d, old, ram, pace):
                 and s.attrs[k][0] == z.attrs[k][0] == v.attrs[k][0],
                 "migration bytes/time",
             )
-        print("PASS real 0.8 migration and first 0.9 S5")
+        print("PASS real 0.8 migration and first 0.10 S5")
         back08(old, d / "back08", False, ram, pace)
         require(sha(old) == before, "0.8 fixture changed")
     check_pair(vm)

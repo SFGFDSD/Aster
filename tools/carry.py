@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """A small, optional second delivery route for a bandwidth-limited connection.
 
-The input is the exact UNBOOTED 0.8 distribution VDI, not a personal volume.
-This is NOT migration. Reassemble byte-identical pristine 0.9 files into a new
+The input is the exact UNBOOTED distribution VDI named by the kit (dev.2
+or 0.8), never a personal volume or a saved machine.
+This is NOT migration. Reassemble byte-identical pristine 0.10 files into a new
 folder. Always compare the .xz and output hashes with the release manifest.
 No 7-Zip or QEMU required once the original VDI has been extracted.
 """
@@ -10,9 +11,12 @@ No 7-Zip or QEMU required once the original VDI has been extracted.
 from pathlib import Path
 import argparse, hashlib, lzma, os, struct, sys
 
-BASE = "f52ea6d1031cbbbd65ebb5f333d9c94f8ecf7a00469f1fecce12b650083a7d02"
+BASES = {
+    "0.9.0-dev.2": "5c1cff895ed72907b375b38e08705a0aa75369dad02691bae3941d840ad3aaf5",
+    "0.8": "f52ea6d1031cbbbd65ebb5f333d9c94f8ecf7a00469f1fecce12b650083a7d02",
+}
 N = 4096
-MAGIC = b"ASTER09K"
+MAGIC = b"ASTER10K"
 
 
 def check(ok, message):
@@ -50,9 +54,12 @@ def encode(src, clean, kit):
     check(inspect(disk, True, None, vm, ref) == 0, "not a clean release")
     xml = vm.read_bytes()
     sid = ref.read_text("ascii").strip()
+    version = digest(src)
     lookup = {hashlib.sha256(b).digest(): i for i, b in enumerate(blocks(src))}
     with disk.open("rb") as target, lzma.open(kit, "xb", preset=5) as z:
-        z.write(MAGIC + bytes.fromhex(sid) + digest(target) + hashlib.sha256(xml).digest())
+        z.write(
+            MAGIC + version + bytes.fromhex(sid) + digest(target) + hashlib.sha256(xml).digest()
+        )
         z.write(struct.pack("<QI", disk.stat().st_size, len(xml)) + xml)
         offset = count = -1
         for block in blocks(target):
@@ -73,7 +80,9 @@ def encode(src, clean, kit):
 
 def decode(src, kit, dest):
     with lzma.open(kit, "rb") as z:
-        check(exact(z, 8) == MAGIC, "not an Aster 0.9 rebuild kit")
+        check(exact(z, 8) == MAGIC, "not an Aster 0.10 rebuild kit")
+        base = exact(z, 32)
+        check(base.hex() in BASES.values() and base == digest(src), "base does not match this kit")
         sid, vdi, vm = exact(z, 32).hex(), exact(z, 32), exact(z, 32)
         size, n = struct.unpack("<QI", exact(z, 12))
         check(0 < size < 512 * 1024 * 1024 and 10 < n < 65536, "unexpected output size")
@@ -101,7 +110,7 @@ def decode(src, kit, dest):
             output.flush()
             os.fsync(output.fileno())
             check(not z.read(1) and digest(output) == vdi, "wrong disk digest")
-        check(digest(src).hex() == BASE, "source changed")
+        check(digest(src) == base, "source changed")
         tmp.rename(dest / "Aster.vdi")
         for name, data in [
             ("SYSTEM.id", (sid + "\n").encode()),
@@ -115,18 +124,21 @@ def decode(src, kit, dest):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("base08", type=Path, help="unmodified 0.8 release disk")
+    ap.add_argument("original", type=Path, help="unmodified distribution VDI (dev.2 or 0.8)")
     ap.add_argument("kit", type=Path, help=".xz rebuild kit")
     ap.add_argument(
         "directory", type=Path, help="NEW folder (or the clean release folder with --pack)"
     )
     ap.add_argument("--pack", action="store_true", help="maintainers only: create a new kit")
     args = ap.parse_args()
-    check(args.base08.is_file() and not args.base08.is_symlink(), "need a regular 0.8 disk")
-    with args.base08.open("rb") as src:
+    check(
+        args.original.is_file() and not args.original.is_symlink(),
+        "need the original, unbooted disk",
+    )
+    with args.original.open("rb") as src:
         check(
-            digest(src).hex() == BASE,
-            "wrong 0.8 disk: extract a new official copy; do not use an installed VM",
+            digest(src).hex() in BASES.values(),
+            "wrong base: extract a fresh dev.2 or 0.8 distribution; do not use an installed VM",
         )
         if args.pack:
             encode(src, args.directory, args.kit)

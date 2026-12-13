@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T02/T12/T13: Dev.1 -> dev.2, isolated test fixture only.
+"""T02/T12/T13: dev.1/dev.2 -> 0.10.0, isolated test fixture only.
 Use the synthetic write/test.vdi from the previous release's echo.py.
 NEVER point this guest-driving test at an actual personal disk.
 """
@@ -9,25 +9,27 @@ from pathlib import Path
 from driver import VM, require, sha
 from journey import inspect, snap, DOCS, K, R
 from replica import launch
-from transfer import DEV1, DEV2, tree_info
+from transfer import DEV1, DEV2, FOLD, tree_info
 
 
 def run(source, image, out, ram, pace):
     h = [sha(x) for x in (source, image)]
     out.mkdir(mode=0o700)
     _, _, old, system, _ = inspect(source)
+    op = "upgrade-dev2" if system == DEV2 else "upgrade-dev1"
+    marker = "FoldJS 718" if system == DEV2 else "我的作品 718"
     root = K + b"IDB-101/"
     key = DOCS + b"Inbox/IndexedDB.html"
     require(
-        system == DEV1
+        system in (DEV1, DEV2)
         and old.files.get(key) == (R / "examples/IndexedDB.html").read_bytes()
         and any(k.startswith(root) and k.endswith(b"/IndexedDB.sqlite3") for k in old.files)
         and any(
-            "我的作品 718".encode("utf-16le") in (v or b"")
+            marker.encode("utf-16le") in (v or b"") or marker.encode() in (v or b"")
             for k, v in old.files.items()
             if k.startswith(root)
         ),
-        "use the synthetic dev.1 echo.py write disk",
+        "use the matching synthetic 0.9 echo.py write disk",
     )
 
     def transfer(*args, refuse=False):
@@ -38,31 +40,38 @@ def run(source, image, out, ram, pace):
         print((res.stderr if refuse else res.stdout).strip().splitlines()[-1], flush=True)
 
     transfer("rebuild", source, image, out / "wrong", refuse=True)
-    transfer("upgrade-dev1", source, image, out / "recover", "--recover", refuse=True)
-    transfer("upgrade-dev1", source, source, out / "used", refuse=True)
-    transfer("upgrade-dev1", source, image, out / "plan", "--plan")
-    transfer("upgrade-dev1", source, image, out / "new")
-    transfer("upgrade-dev1", source, image, out / "new", refuse=True)
-    require(not any((out / x).exists() for x in ("wrong", "recover", "used")), "unexpected output")
+    transfer(op, source, image, out / "recover", "--recover", refuse=True)
+    transfer(op, source, source, out / "used", refuse=True)
+    other = "upgrade-dev1" if system == DEV2 else "upgrade-dev2"
+    transfer(other, source, image, out / "other", refuse=True)
+    transfer(op, source, image, out / "plan", "--plan")
+    transfer(op, source, image, out / "new")
+    transfer(op, source, image, out / "new", refuse=True)
+    require(
+        not any((out / x).exists() for x in ("wrong", "recover", "used", "other")),
+        "unexpected output",
+    )
     require(not list((out / "plan").glob("*.vdi")), "plan wrote a disk")
-    p = out / "new/Aster-0.9.vdi"
+    p = out / "new/Aster-0.10.0.vdi"
     _, _, t, system, _ = inspect(p)
     require(
-        system == DEV2
+        system == FOLD
         and (out / "new/OK").is_file()
         and t.files == old.files
         and t.attrs == old.attrs
         and t.nextid == old.nextid,
-        "dev.1 tree or metadata changed",
+        "0.9 tree or metadata changed",
     )
     require(
         tree_info(t) == json.loads((out / "plan/plan.json").read_text())["entries"],
         "manifest changed",
     )
     print(
-        "PASS old data preserved:", len(t.files), "entries, same files, mtime, identities and next ID"
+        "PASS old data preserved:",
+        len(t.files),
+        "entries, same files, mtime, identities and next ID",
     )
-    transfer("upgrade-dev1", p, image, out / "already-dev2", refuse=True)
+    transfer(op, p, image, out / "already-upgraded", refuse=True)
     with VM(p, out / "read", ram=ram, pace=pace) as u:
         launch(u, 318, 6, "opening")
         snap(u, "result", 2.4)
@@ -84,7 +93,7 @@ def run(source, image, out, ram, pace):
     )
     require([sha(x) for x in (source, image)] == h, "an input changed")
     print(
-        "PASS S5, literal input and preserved original disks. Compare read/result.png to the dev.1 result.png in the database output area."
+        "PASS S5, literal input and preserved original disks. Compare read/result.png to the original result.png in the database output area."
     )
 
 

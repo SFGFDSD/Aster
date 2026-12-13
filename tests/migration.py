@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Supplemental, reproducible host CLI cases. Generates synthetic v1 and v0
-personal banks (not a bootable 0.8 OS). Supply an unbooted standalone 0.9 disk.
+personal banks (not a bootable 0.8 OS). Supply an unbooted standalone 0.10 disk.
 All destructive testing is limited to fixtures or newly created output copies.
 """
 
@@ -19,7 +19,7 @@ OLD = INDEX + 8
 
 
 def fixture(p, damage=0, version=1, reserved=False):
-    # Serialize independently from the 0.9 writer. No system files are needed.
+    # Serialize independently from the 0.10 writer. No system files are needed.
     with p.open("xb") as f:
         f.truncate((OLD + 2 * BANK) * 512)
         f.seek(INDEX * 512)
@@ -103,7 +103,7 @@ def run(work, clean):
     reserved = work / "conflict.raw"
     fixture(reserved, reserved=True)
     new = work / "migrated"
-    p = new / "Aster-0.9.vdi"
+    p = new / "Aster-0.10.0.vdi"
 
     def test(label, file, dest, *flags, rc=0):
         old = filehash(file)
@@ -131,7 +131,7 @@ def run(work, clean):
     test("single failure no opt-in", bad, "bad", rc=1)
     test("alternate recovery", bad, "recovered", "--recover")
     check(
-        read(work / "recovered/Aster-0.9.vdi").files[DOCS + "作品/index.html".encode()] == b"<p>A</p>",
+        read(work / "recovered/Aster-0.10.0.vdi").files[DOCS + "作品/index.html".encode()] == b"<p>A</p>",
         "fallback failed",
     )
     test("both generations damaged", both, "broken", "--recover", rc=1)
@@ -148,7 +148,7 @@ def run(work, clean):
         os.utime(a, (STAMP, STAMP))
     imp = work / "in"
     cli("import directory", "import", p, imp, demo)
-    pi = imp / "Aster-0.9.vdi"
+    pi = imp / "Aster-0.10.0.vdi"
     cli("duplicate import", "import", pi, work / "dupe", demo, rc=1)
     link = work / "symbolic"
     link.symlink_to(demo)
@@ -186,7 +186,7 @@ def run(work, clean):
         cli("verified v2 fallback export", "export", pi, work / "confirm", "--all", "--recover")
         cli("rebuild refused without --recover", "rebuild", pi, clean, work / "norebuild", rc=1)
         cli("fallback to new clone", "rebuild", pi, clean, work / "rebuild", "--recover")
-        r = read(work / "rebuild/Aster-0.9.vdi")
+        r = read(work / "rebuild/Aster-0.10.0.vdi")
         check(r.files == v.files and r.attrs == v.attrs, "v2 binding/time lost")
         corrupt(1)
         cli("no v2 alternate", pi, rc=1, tool="verify")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the 0.9 reference source depot, or optionally collect it into a NEW
+"""Check the 0.10 reference source depot, or optionally collect it into a NEW
 folder. No archive extraction, build, uploads or execution of downloaded files.
 'check' is offline. 'fetch' downloads ~612 MB and requires explicit consent.
 'signed' ALSO verifies the historical Debian InRelease -> Sources -> files

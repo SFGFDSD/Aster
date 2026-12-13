@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Build the 0.9 development VM, exchange tools or optional upstream depot from a clean Source
-checkout. Not an uploader. VM mode accepts ONLY the pinned unbooted 0.9 pair
+"""Build the 0.10.0 VM, exchange tools or optional upstream depot from a clean Source
+checkout. Not an uploader. VM mode accepts ONLY the pinned unbooted 0.10 pair
 (including the output of carry.py). Never recursively package a VM directory.
 Transfer mode uses Pillow to generate a known, non-private test project.
 """
@@ -14,9 +14,9 @@ from verify import profile, inspect
 from provenance import inventory
 
 R = Path(__file__).resolve().parents[1]
-NAME = "Aster-0.9.0-dev.2-"
+NAME = "Aster-0.10.0-"
 BASE_TIME = 1797033600
-DOCS = "START.txt GUIDE.md TRANSFER.md PRISM.md BASELINE.md BASE08.id IMAGE.sha256 SYSTEM.id TESTS.md COMPAT.md VBOX.md"
+DOCS = "START.txt GUIDE.md TRANSFER.md PRISM.md BASELINE.md BASE08.id IMAGE.sha256 SYSTEM.id TESTS.md COMPAT.md VBOX.md FOLD.md"
 HELPERS = "verify.py prism.py catalog.py"
 
 
@@ -58,7 +58,7 @@ def check_pair(folder):
 
 def vm(folder, tmp, out):
     check_pair(folder)
-    root = tmp / "Aster-dev2"
+    root = tmp / "Aster-0.10.0"
     common(root)
     for n in ("Aster.vdi", "Aster.vbox"):
         copy(folder / n, root / n)
@@ -128,10 +128,12 @@ def exchange(tmp, out):
         copy(R / "tools" / n, root / "tools" / n)
     copy(R / "docs/TRANSFER.md", root / "TRANSFER.md")
     (root / "START.txt").write_text(
-        "Aster 0.9.0-dev.2   /   离线交换工具\n\n请先打开 docs/TRANSFER.md。Python 3.11+，无须挂载设备。\n使用完整关机后的独立克隆，只在自己的隔离目录运行；输出目录必须不存在。\n不要使用快照基盘，也不要上传自己的导出文件或测试盘。\n\n灯廊是安全演练用的合成网页，入口是 sample/灯廊/index.html。\n要精确复现其 UTC 修改时间：python3 tools/check_exchange.py sample NewSample\n新样例在 NewSample/灯廊。请勿用该命令修改其他资料。\n\n另附独立的 IndexedDB.html（回声笺），用于验证本地数据库冷启动。\n上手与按键见 docs/START.txt、docs/GUIDE.md。\n如果在重组增量文件（不是旧盘迁移），请看 docs/TRANSFER.md 第 5 节。\n",
+        "Aster 0.10.0   /   离线交换工具\n\n请先打开 docs/TRANSFER.md。Python 3.11+，无须挂载设备。\n使用完整关机后的独立克隆，只在自己的隔离目录运行；输出目录必须不存在。\n不要使用快照基盘，也不要上传自己的导出文件或测试盘。\n\n灯廊是安全演练用的合成网页，入口是 sample/灯廊/index.html。\n要精确复现其 UTC 修改时间：python3 tools/check_exchange.py sample NewSample\n新样例在 NewSample/灯廊。请勿用该命令修改其他资料。\n\nPair.html 是网页多选复测页，和 sample/灯廊/图 片 一起导入收件箱。\nWindow.html（窗沿）用于看视口和测试文字。另附独立的 IndexedDB.html（回声笺），用于验证本地数据库冷启动。\n上手与按键见 docs/START.txt、docs/GUIDE.md。\n如果在重组增量文件（不是旧盘迁移），请看 docs/TRANSFER.md 第 5 节。\n",
         encoding="utf-8",
     )
     copy(R / "examples/IndexedDB.html", root / "IndexedDB.html")
+    copy(R / "examples/Pair.html", root / "Pair.html")
+    copy(R / "examples/Window.html", root / "Window.html")
     create(root / "sample")
     items = {n: filehash(root / "sample" / n) for n in SAMPLE[3:]}
     (root / "sample.json").write_text(
@@ -180,7 +182,7 @@ def source_archive(inputs, indexes, tmp, out):
         copy(R / "third-party" / name, depot / name)
     verify(archives, signatures)
     (depot / "README.txt").write_text(
-        "Aster 0.9.0-dev.2 / 原始依赖源档（不是开机包）\n\n仅供本次开发预览的核验与重建。对应 109 组完整 Debian 源包及其修改、\nMesa softpipe 用的 22.3.6 上游归档和另列的 lwIP。\n不执行解压物。构建请用同批 Source.zip 中的工具与隔离环境。\n\n在配套 Source 目录运行（请替换实际路径）：\n  python3 tools/depot.py check /path/to/Upstream/sources\n  python3 tools/depot.py signed /path/to/Upstream/sources /path/to/Upstream/indexes\n第二条还需要可信的 Debian 密钥环和 sqv。核对的是历史快照，不作更新源。\n在本目录可执行 sha256sum -c SHA256SUMS 复查拷贝。\n\n组件映射、替换库与许可说明分别见 files.tsv、packages.tsv、配套 Source\n的 third-party/README.md、docs/BUILD.md。原包另含各自条款。索引校验\n不能证明独立重编一致、权利审查或第三方授权已经完结。请勿公开发布。\n",
+        "Aster 0.10.0 / 原始依赖源档（不是开机包）\n\n仅供本次开发预览的核验与重建。对应 109 组完整 Debian 源包及其修改、\nMesa softpipe 用的 22.3.6 上游归档和另列的 lwIP。\n不执行解压物。构建请用同批 Source.zip 中的工具与隔离环境。\n\n在配套 Source 目录运行（请替换实际路径）：\n  python3 tools/depot.py check /path/to/Upstream/sources\n  python3 tools/depot.py signed /path/to/Upstream/sources /path/to/Upstream/indexes\n第二条还需要可信的 Debian 密钥环和 sqv。核对的是历史快照，不作更新源。\n在本目录可执行 sha256sum -c SHA256SUMS 复查拷贝。\n\n组件映射、替换库与许可说明分别见 files.tsv、packages.tsv、配套 Source\n的 third-party/README.md、docs/BUILD.md。原包另含各自条款。索引校验\n不能证明独立重编一致、权利审查或第三方授权已经完结。请勿公开发布。\n",
         encoding="utf-8",
         newline="\n",
     )

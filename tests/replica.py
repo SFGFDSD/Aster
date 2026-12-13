@@ -50,7 +50,7 @@ def prepare(image, d):
         [sys.executable, R / "tools/transfer.py", "import", image, d / "input", album, card, neighbor],
         check=True,
     )
-    return d / "input/Aster-0.9.vdi"
+    return d / "input/Aster-0.10.0.vdi"
 
 
 def close(u):

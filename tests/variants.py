@@ -2,7 +2,7 @@
 """T08/09/14. Non-default controls, cold double-click, page resets and tab ceiling.
 Drive only real keyboard/mouse events. Compare the paths visible in three images;
 verify every file, hidden-entry bit, changed option, scratch note and source ID.
-Use a new directory, a clean 0.9 VDI and default pointer speed. Review frames.
+Use a new directory, a clean 0.10 VDI and default pointer speed. Review frames.
 """
 
 from pathlib import Path

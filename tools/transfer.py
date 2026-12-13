@@ -29,10 +29,13 @@ from verify import fingerprint, check_vm
 INBOX = DOCS + b"Inbox"
 OUTBOX = DOCS + b"Outbox"
 BASE = Path(__file__).resolve().parent
-# Deliberately narrow bridge. Both releases use checked PrismFS v2, identical
-# application identities and Prefs v905. Never infer this from ASTERFS3 alone.
+# Deliberately narrow bridges. Same checked PrismFS v2, application identities
+# and Prefs v905. Neither a format tag nor an arbitrary --system can add a bridge.
 DEV1 = "583e1b0416f74310e46d24c5e8bae12755a1c727ead03a8b59a3ecb9577169ce"
 DEV2 = "602614ef99e867b8ebdf5ca2df0271da7175cdc2c8e68a74217fd9e648622b6b"
+
+FOLD = "73dde914f86821c73a638ee3002faf154b28d08770fb1a3cb851bfab3d5138ac"
+UPGRADES = {"upgrade-dev1": DEV1, "upgrade-dev2": DEV2}
 
 
 def filehash(path):
@@ -275,7 +278,9 @@ def ingest(s, inputs):
     def visit(src, parent, depth):
         st = src.lstat()
         check(
-            depth < 50 and not src.is_symlink() and not getattr(src, "is_junction", lambda: False)(),
+            depth < 50
+            and not src.is_symlink()
+            and not getattr(src, "is_junction", lambda: False)(),
             "link or deep tree refused",
         )
         check(not (getattr(st, "st_file_attributes", 0) & 0x400), "reparse point refused")
@@ -301,7 +306,8 @@ def ingest(s, inputs):
                 check(os.path.samestat(st, after), "input changed")
                 content = f.read(st.st_size + 1)
                 check(
-                    len(content) == st.st_size and os.fstat(f.fileno()).st_mtime_ns == st.st_mtime_ns,
+                    len(content) == st.st_size
+                    and os.fstat(f.fileno()).st_mtime_ns == st.st_mtime_ns,
                     "input changed",
                 )
             add(path, ts, content)
@@ -398,13 +404,14 @@ def legacy_state(snapshot):
 
 
 def make_vm(args):
-    migrate = args.operation in ("migrate", "rebuild", "upgrade-dev1")
+    migrate = args.operation in ("migrate", "rebuild", *UPGRADES)
     source = args.disk
     target = args.clean if migrate else args.disk
     oldhash = filehash(source)
     targethash = filehash(target) if migrate else oldhash
     tag, base, s, system, bad = inspect(target, empty_ok=True)
-    check(tag == b"ASTERFS3", "target must be Aster 0.9 VDI")
+    check(tag == b"ASTERFS3", "target must be an Aster 0.10 VDI")
+    check(system not in UPGRADES.values(), "do not mix a 0.9 target with 0.10 tools")
     with target.open("rb") as f:
         d = Disk(f)
         check(
@@ -418,12 +425,12 @@ def make_vm(args):
     notes = {}
     checked = True
     if migrate:
-        check(not s.files and not s.generation, "migration needs unbooted 0.9 target")
+        check(not s.files and not s.generation, "migration needs unbooted 0.10 target")
         is_old = args.operation == "migrate"
-        upgrade = args.operation == "upgrade-dev1"
+        upgrade = UPGRADES.get(args.operation)
         if upgrade:
-            check(system == DEV2 and not bad, "expected an unbooted dev.2 target")
-            check(not args.recover and not args.legacy, "no recovery override for dev.1 upgrades")
+            check(system == FOLD and not bad, "expected an unbooted 0.10.0 release target")
+            check(not args.recover and not args.legacy, "no recovery override for upgrades")
         otag, _, old, old_system, bad = inspect(source, args.recover, args.legacy, is_old)
         check(otag == (b"ASTERFS2" if is_old else b"ASTERFS3"), "wrong source disk format")
         if args.source_system:
@@ -441,7 +448,14 @@ def make_vm(args):
                     and not (
                         path == DOCS + head
                         and head
-                        in (b"Desktop", b"Trash", b"Downloads", b"Inbox", b"Outbox", b"Applications")
+                        in (
+                            b"Desktop",
+                            b"Trash",
+                            b"Downloads",
+                            b"Inbox",
+                            b"Outbox",
+                            b"Applications",
+                        )
                         and old.files[path] is not None
                     ),
                     "reserved name collision; keep original disk and use export --all",
@@ -449,13 +463,13 @@ def make_vm(args):
             notes = legacy_state(old)
         elif upgrade:
             check(
-                old_system == DEV1 and old.checked and old.generation and not bad,
-                "expected a cleanly stopped, checked dev.1 source with personal data",
+                old_system == upgrade and old.checked and old.generation and not bad,
+                f"{args.operation} needs its matching, checked source with personal data",
             )
         else:
             check(
                 old_system == system,
-                "rebuild needs identical 0.9 system sectors; use export for another version",
+                "rebuild needs identical system sectors; use the matching upgrade or export",
             )
         s.files = old.files
         s.attrs = old.attrs
@@ -508,7 +522,7 @@ def make_vm(args):
             )
             return
         partial = out / "new.vdi.part"
-        img = out / "Aster-0.9.vdi"
+        img = out / "Aster-0.10.0.vdi"
         vm = img.with_suffix(".vbox")
         with target.open("rb") as f, partial.open("xb") as g:
             shutil.copyfileobj(f, g, 1 << 20)
@@ -578,12 +592,14 @@ def make_export(args):
                 d = r["type"] == "dir"
                 zi = z.getinfo(nm + ("/" if d else ""))
                 check(
-                    zi.is_dir() == d and (d or hashlib.sha256(z.read(zi)).hexdigest() == r["sha256"]),
+                    zi.is_dir() == d
+                    and (d or hashlib.sha256(z.read(zi)).hexdigest() == r["sha256"]),
                     "bad exported member",
                 )
                 ts = r["mtime_utc"]
                 check(
-                    ts > 0xFFFFFFFF or struct.unpack_from("<I", zi.extra, 5)[0] == ts, "bad timestamp"
+                    ts > 0xFFFFFFFF or struct.unpack_from("<I", zi.extra, 5)[0] == ts,
+                    "bad timestamp",
                 )
         check(filehash(args.disk) == digest, "disk changed while exporting")
         report(
@@ -610,18 +626,18 @@ def make_export(args):
 def main():
     api = argparse.ArgumentParser(description=__doc__)
     sub = api.add_subparsers(dest="operation", required=True)
-    for name in ("import", "export", "migrate", "rebuild", "upgrade-dev1"):
+    for name in ("import", "export", "migrate", "rebuild", *UPGRADES):
         p = sub.add_parser(name)
         p.add_argument("disk", type=Path)
-        if name in ("migrate", "rebuild", "upgrade-dev1"):
+        if name in ("migrate", "rebuild", *UPGRADES):
             p.add_argument(
                 "--source-system", type=Path, help="trusted fixed sectors digest of the original"
             )
-            p.add_argument("clean", type=Path, help="unbooted 0.9 VDI")
+            p.add_argument("clean", type=Path, help="unbooted 0.10 VDI")
         p.add_argument("out", type=Path, help="NEW output directory; never an existing directory")
         if name == "import":
             p.add_argument("items", nargs="+", type=Path, help="copy to Inbox")
-        if name == "upgrade-dev1":
+        if name in UPGRADES:
             p.set_defaults(recover=False, legacy=False)
         elif name != "import":
             p.add_argument("--recover", action="store_true", help="accept one failed generation")
@@ -630,7 +646,7 @@ def main():
             p.add_argument(
                 "--plan", action="store_true", help="only write a preflight manifest, no VM"
             )
-            p.add_argument("--system", type=Path, help="trusted 0.9 SYSTEM.id")
+            p.add_argument("--system", type=Path, help="trusted 0.10 SYSTEM.id")
         if name == "export":
             p.add_argument("--all", action="store_true", help="include hidden and private records")
     a = api.parse_args()

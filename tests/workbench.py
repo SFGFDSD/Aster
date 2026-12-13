@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """End-to-end checks of the production ZIP, input & search UI on QEMU.
-Creates only fresh test files. Use a clean 0.9 VDI. No host directories are mounted.
+Creates only fresh test files. Use a clean 0.10 VDI. No host directories are mounted.
 """
 
 import argparse, sys, subprocess, os, struct, io, zipfile
@@ -73,7 +73,7 @@ def prepare(src, out):
         check=True,
     )
     require(digest == sha(src) and (out / "input/OK").exists(), "input SHA or report")
-    return out / "input/Aster-0.9.vdi"
+    return out / "input/Aster-0.10.0.vdi"
 
 
 def select(u, term, key=None):

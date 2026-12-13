@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Optional T02/T16, on a disposable 0.8 copy only. Create synthetic one.txt,
 two.txt with --create (exact clean 0.8 required), or reopen that two-note VM
-after upgrade, without connecting a 0.9 disk. The 0.8 kernel predates the S5
+after upgrade, without connecting a 0.10 disk. The 0.8 kernel predates the S5
 COM1 line: require actual emulator exit after the PS/2 confirmation instead.
 """
 
