@@ -1,15 +1,14 @@
 # 依赖、许可和再打包
 
-* `files.tsv`：盘中第三方文件 → 组件；`packages.tsv`：组件 → 二进制及对应源包版本。`NOTICES.txt.xz` 是 0.8 受核验运行库的 Debian copyright/作者与许可汇编。`xz -dc third-party/NOTICES.txt.xz` 可读；固定区 `/system/ThirdParty.txt` 另附 Unicode 许可。Aster 自身生成的配置、脚本、图标、壁纸、Orbit 和程序不是外部库。测试用 Python、QEMU、VirtualBox 和 SDK 不随客体打包。
+* `files.tsv`：盘中第三方文件 → 组件；`packages.tsv`：组件 → 二进制及对应源包版本。`NOTICES.txt.xz` 是 0.8 受核验运行库的 Debian copyright/作者与许可汇编。`xz -dc third-party/NOTICES.txt.xz` 可读；固定区 `/system/ThirdParty.txt` 与解压后的文件相同。Aster 自身生成的配置、脚本、图标、壁纸、Orbit 和程序不是外部库。测试用 Python、QEMU、VirtualBox 和 SDK 不随客体打包。
 * lwIP 2.2.1+dfsg1 的源归档和 `lwIP-COPYING.txt` 随源码提供，构建脚本校验 SHA-256；适配由 `kernel/arch` 与 `kernel/lwipopts.h` 等完成。Mesa 22.3.6 的 softpipe 构建参数和上游包 SHA-256 见 `tools/build.sh`，本参考包沿用已校验的 0.8 运行库。WebKitGTK 和 JavaScriptCore 均为 2.54.3，接口 4.1 / GTK 3。并未自行编写 HTML 引擎、H.264、AAC 或中文字体。
-* `artwork/pinyin.tsv` 从 Unicode 17.0.0 Unihan.zip 的 `kMandarin` 派生，Unicode License V3，见 `Unicode-LICENSE.txt`。原压缩包 SHA-256 `f7a48b2b545acfaa77b2d607ae28747404ce02baefee16396c5d2d7a8ef34b5e`；在独立源码副本运行 `python3 tools/pinyin_table.py Unihan.zip` 可再生拼音表。候选排序和短语由本项目定义。
 * 允许按相应第三方条款替换库、重新链接和为调试自有修改而逆向研究；系统没有签名锁定。换库请重建所有辅助进程、更新依赖和许可表，重新检查清洁镜像。请循各条款取得完整对应源码（含发行版补丁、构建脚本等），不要只贴索引网址。
 
 ## 对应源档与复核
 
-**不要用下载网址代替对应源包。** 随本开发预览另备 `Aster-0.9.0-dev.1-ThirdPartySources.7z`。完整解压后的 `Upstream/sources/` 是 **369 个文件、620,527,251 B**，包含 109 套固定版本的 Debian `.dsc` 及索引所列的每个构成文件（上游代码、发行版补丁、签名等），以及独立的 `mesa_22.3.6.orig.tar.gz` 和 `Unihan.zip`。另带与本项目 Source 相同的 lwIP 源码、授权文本和组件表。不要将应用源码和发布附件推入同一 Git 历史。只试用虚拟机不必另行解压此包。
+**不要用下载网址代替对应源包。** 工具可另制 `Aster-0.9.0-dev.2-ThirdPartySources.7z`。完整解压后的 `Upstream/sources/` 是 **368 个文件、612,008,734 B**，包含 109 套固定版本的 Debian `.dsc` 及索引所列的每个构成文件（上游代码、发行版补丁、签名等），以及独立的 `mesa_22.3.6.orig.tar.gz`。该归档不在虚拟机内；受工作区大小限制，不能用本页或索引文件替代归档。另带与本项目 Source 相同的 lwIP 源码、授权文本和组件表。不要将应用源码和发布附件推入同一 Git 历史。只试用虚拟机不必另行解压此包。
 
-- `archive.tsv` 钉住这 369 项的源名称、版本、长度、文件名、SHA-256 和取得时的来源。不同包可以来自同一套源码。**Mesa 有两种**：软件渲染器从 22.3.6 构建，Debian 库另有自己的 `mesa` 版本。不要互相替换。
+- `archive.tsv` 钉住这 368 项的源名称、版本、长度、文件名、SHA-256 和取得时的来源。不同包可以来自同一套源码。**Mesa 有两种**：软件渲染器从 22.3.6 构建，Debian 库另有自己的 `mesa` 版本。不要互相替换。
 - `Upstream/indexes/` 和 `indexes.tsv`：保留这次实际使用的 trixie（2026-11-21 UTC）和 trixie-security（2026-12-12 UTC）`InRelease`、`main/source/Sources.xz`。它们是**历史档案**，不宜当实时软件更新源。以后安全索引可能过期，不能因此关闭主机的软件更新校验。请独立取得可信的历史发行版密钥环。
 - 文件可直接离线查阅。若需替换动态库或重新链接，参照配套 Source 的 `docs/BUILD.md`，结合 `tools/runtime.py`、`tools/build.sh`、`packages.tsv` 和各自的 `debian/rules`。不要在个人系统以特权身份执行第三方构建脚本。未逐包独立重编，没有为所有二进制证明构建可复现。
 

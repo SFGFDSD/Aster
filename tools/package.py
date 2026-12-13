@@ -80,9 +80,7 @@ def vm(folder, tmp, out):
     ):
         copy(R / "third-party" / n, root / "third-party" / n)
     notice = root / "ThirdParty.txt"
-    notice.write_bytes(
-        lzma.decompress((R / "third-party/NOTICES.txt.xz").read_bytes())
-    )
+    notice.write_bytes(lzma.decompress((R / "third-party/NOTICES.txt.xz").read_bytes()))
     with (root / "CONTENTS.tsv").open(encoding="utf8") as f:
         catalog = {r["path"]: r["sha256"] for r in csv.DictReader(f, delimiter="\t")}
     check(filehash(notice) == catalog["/system/ThirdParty.txt"], "wrong distribution notices")
@@ -148,9 +146,7 @@ def exchange(tmp, out):
             t = STAMP if n.startswith("Transfer/sample/") else BASE_TIME
             h = zipfile.ZipInfo(n, time.gmtime(t + 8 * 3600)[:6])
             h.create_system = 3
-            h.external_attr = ((0o40755 if directory else 0o100644) << 16) | (
-                16 if directory else 0
-            )
+            h.external_attr = ((0o40755 if directory else 0o100644) << 16) | (16 if directory else 0)
             h.extra = struct.pack("<HHBI", 0x5455, 5, 1, t)
             z.writestr(
                 h,
@@ -229,9 +225,7 @@ def main():
     check(d.is_dir(), "choose an existing output directory")
     n = (
         NAME
-        + {"vm": "VirtualBox.7z", "depot": "ThirdPartySources.7z", "transfer": "Transfer.zip"}[
-            a.mode
-        ]
+        + {"vm": "VirtualBox.7z", "depot": "ThirdPartySources.7z", "transfer": "Transfer.zip"}[a.mode]
     )
     out = d / n
     check(not out.exists() and not out.is_symlink(), "refusing existing output")

@@ -2,10 +2,15 @@
  * draw at native resolution inside the guest. No external theme or fonts. */
 #include "../apps/aster.h"
 #include <cairo-svg.h>
+#include <stdlib.h>
 cairo_t *cr;
 Theme theme;
 Config cfg;
 int mx, my;
+/* This exporter must not load, or export, any user-specific site icons. */
+void favicon_draw(int k, int x, int y, int size, int chooser) {
+    abort();
+}
 int main(int argc, char **argv) {
     if (argc != 2)
         return 1;
