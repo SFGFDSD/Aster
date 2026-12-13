@@ -15,11 +15,16 @@ ol{margin:0;padding-left:28px;line-height:1.6;font:16px/1.6 monospace;font-varia
 <button id="download">导出尺寸记录</button><p>只导出尺寸，不含上面的文字。关闭页面即清空。</p></div>
 <div><small>网页实测　 /　 最近的视口宽高 · 屏幕宽高</small><ol id="hist"></ol></div></section></main>
 <script>
-const rows=[];function measure(){
+const rows=[];let lastScale;
+function measure(){
  const dims=innerWidth+'x'+innerHeight,desk=screen.width+'x'+screen.height;
+ const r=dims+'   '+desk,scale=devicePixelRatio;
+ // Keep the screen-only poll, but do not rebuild a stationary page every second.
+ if(rows[rows.length-1]===r && scale===lastScale) return;
+ lastScale=scale;
  document.querySelector('#span').textContent=dims.replace('x',' × ');
- document.querySelector('#screenInfo').textContent='网页视口 / CSS 像素　　　屏幕 '+desk+'　　　设备像素比 '+devicePixelRatio;
- const r=dims+'   '+desk;if(rows[rows.length-1]!==r) rows.push(r);
+ document.querySelector('#screenInfo').textContent='网页视口 / CSS 像素　　　屏幕 '+desk+'　　　设备像素比 '+scale;
+ if(rows[rows.length-1]!==r) rows.push(r);
  const list=document.querySelector('#hist');list.replaceChildren();for(const l of rows.slice(-8)){const i=document.createElement('li');i.textContent=l;list.appendChild(i)}
 }
 addEventListener('load',measure);addEventListener('resize',measure);setInterval(measure,1000);
