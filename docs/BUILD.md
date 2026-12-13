@@ -101,7 +101,13 @@ python3 tests/migration.py "$I"
 python3 tests/reflow.py "$I" "$T/reflow"
 python3 tests/pair.py "$I" "$T/pair-tab" tab
 python3 tests/pair.py "$I" "$T/pair-app" app
+python3 tests/pair.py "$I" "$T/pair-tab-button" tab --button
+python3 tests/pair.py "$I" "$T/pair-app-button" app --button
 python3 tests/pair_guard.py "$I" "$T/pair-guard"
+python3 tests/pair_changes.py "$I" "$T/pair-changes"
+python3 tests/choosers.py "$I" "$T/other-choosers"
+# 若构建机允许非特权网络名字空间，可仅开回环，测真实 HTTP 表单
+unshare -Urn sh -c 'ip link set lo up && exec python3 tests/form.py "$@"' - "$I" "$T/form"
 # 另可用 dev.2 的 echo.py 产生的纯测试盘跑 tests/previous.py OLD "$I" "$T/previous"
 python3 tests/desktop.py "$I" "$T/desktop" --media
 python3 tools/analyse.py --log "$T/desktop/write/serial.log" --wav "$T/desktop/write/orbit.wav"

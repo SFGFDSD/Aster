@@ -10,6 +10,9 @@
 | `Transfer.zip` | 离线工具，Python 3.11+。含 `Pair.html`、`Window.html`、`IndexedDB.html`、灯廊样例与说明。 |
 | `From-dev2.xz` | 仅限另一份从原始 **dev.2** 整机 7z 重新解出的空 VDI。配 Transfer 重组新空机，不能迁移资料。 |
 | `Source.zip` | 本地工作分支的 Git 快照，先读 `START-HERE.md`。不含预编译系统运行库、Oracle 软件、用户盘或个人参数。 |
+| `ThirdPartySources.7z` | 对应的 109 组 Debian 完整源档、上游的 Mesa 源码、lwIP 及组件表，另附历史索引。见 [第三方说明](../third-party/README.md)。 |
+| `QuickStart.html` | 离线中文上手页，含实际客体画面和本机校验。 |
+| `Evidence.7z` | 脱敏的实验记录与实帧。未附用户工作机或第三方网页源文件。 |
 | `Commits.bundle` | 基于 `90aca83` 的 Git 增量，用有祖先的克隆导入。无发行标签，不能替代机器。 |
 
 ## 校验干净盘
@@ -61,6 +64,6 @@ cmp "$C/Aster.vbox" "$O/rebuilt/Aster.vbox"
 python3 tools/package.py depot /lab/Upstream/sources /lab/Upstream/indexes "$O"
 ```
 
-用可信解压器把包完整展开到新目录，`python3 tests/handbook.py /lab/review/Aster-0.10.0 /lab/review/Transfer /lab/test` 复查上手和冷读。另用本版 `pair.py`、`pair_guard.py`、`reflow.py` 和 `previous.py`。所有界面测试录屏、读取关机磁盘并在新目录操作，只用指定合成盘。不要给这些测试传真实工作盘。
+用可信解压器把包完整展开到新目录，`python3 tests/handbook.py /lab/review/Aster-0.10.0 /lab/review/Transfer /lab/test` 复查上手和冷读。另用本版 `pair.py`、`pair_guard.py`、`pair_changes.py`、`choosers.py`、`form.py`、`reflow.py` 和 `previous.py`。所有界面测试录屏、读取关机磁盘并在新目录操作，只用指定合成盘。不要给这些测试传真实工作盘。
 
 **没有发布指令。** 保留旧版发布入口不动。公开前另确认仓库、分支、版本、附件、SHA-256、第三方许可/对应源码和普通 Windows 主机验收结果。旧版第三方组件未更换；索引与许可文件不是完整对应源归档。此处不把旧预览当作本版验收，不将试验日志、个人磁盘或 SDK 推进仓库。

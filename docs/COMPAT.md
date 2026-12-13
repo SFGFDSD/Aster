@@ -6,7 +6,7 @@
 
 ## 你的网页适不适合
 
-这次在客体直接联网访问 JISHENG OS，另用未改动的原始 HTML 断网核对自定义菜单和内嵌 SVG。网页不随系统打包，也没有为该站添加专用程序。两轮通用无账号样例包括：交换包的「灯廊」、`tests/replica.py` 的单页 Card、`tests/appstate.py` 的 Amber 与 Birch，`tests/loopback.py` 的青邮主页和雨亭弹窗页，以及 `tests/indexed.py` 的同源双入口与交接用「回声笺」。**不能从它们推断某个未提供的工具一定可用。**
+0.9.0-dev.2 曾在客体直接联网访问 JISHENG OS，另用未改动的原始 HTML 断网核对自定义菜单和内嵌 SVG。本版复测的是留存的离线单页上「上传文件」，不代表在线版本。网页不随系统打包，也没有为该站添加专用程序。两轮通用无账号样例包括：交换包的「灯廊」、`tests/replica.py` 的单页 Card、`tests/appstate.py` 的 Amber 与 Birch，`tests/loopback.py` 的青邮主页和雨亭弹窗页，以及 `tests/indexed.py` 的同源双入口与交接用「回声笺」。**不能从它们推断某个未提供的工具一定可用。**
 
 | 需要什么 | 两轮观察（不是本次全量复测） | 建议 |
 |---|---|---|

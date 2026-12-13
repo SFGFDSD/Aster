@@ -34,4 +34,4 @@ F1 浏览器   F2 文件   F3 便笺   F4 本地片   F6 设置   F10 快捷键 
 
 主机联动与两张图：docs/FOLD.md        故障与 Windows 复核：docs/VBOX.md
 桌面与网页：docs/GUIDE.md              迁移或回退：docs/TRANSFER.md
-验证范围：docs/TESTS.md、COMPAT.md     许可：ThirdParty.txt、third-party/
+验证范围：docs/TESTS.md、docs/COMPAT.md  许可：ThirdParty.txt、third-party/
