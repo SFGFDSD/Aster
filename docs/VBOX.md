@@ -4,7 +4,7 @@
 
 ## 用一台新的、可回退的 VM
 
-1. 确认是 x86-64 主机，VT-x/AMD-V 已启用，VirtualBox 7.x 的驱动和当前宿主内核匹配。完整解压 VM 包。保留一份只读基准。另复制到可写目录，只登记副本。在解压出的 `Aster` 目录运行 `sha256sum -c SHA256SUMS`，有 Python 时运行 `python3 tools/verify.py --profile --clean --vm Aster.vbox --system SYSTEM.id Aster.vdi`。
+1. 确认是 x86-64 主机，VT-x/AMD-V 已启用，VirtualBox 7.x 的驱动和当前宿主内核匹配。完整解压 VM 包。保留一份只读基准。另复制到可写目录，只登记副本。在解压出的 `Aster-dev2` 目录运行 `sha256sum -c SHA256SUMS`，有 Python 时运行 `python3 tools/verify.py --profile --clean --vm Aster.vbox --system SYSTEM.id Aster.vdi`。
 2. 打开 VirtualBox 管理器 → 添加（不是导入 OVA）→ `Aster.vbox`。不要附加第二个系统盘，不要把 Aster.vdi 当新虚拟机的从盘。首次可断开虚拟网线；这次记为离线变体。默认试验另用一份干净副本，接上 NAT，保持正常时钟和默认执行引擎。
 3. 第一次按键前先点入客体。宿主键默认右 Ctrl，宿主可能抢 F 键，请检查笔记本 Fn 状态。没有 Guest Additions，共享剪贴板、宿主拖拽、无缝模式与动态分辨率均非目标。选择缩放显示不能改变客体 VBE 模式。
 4. 想查实际登记值，可在宿主终端执行 `VBoxManage --version`、`VBoxManage list vms`、`VBoxManage showvminfo "实际机器名"`、`VBoxManage showmediuminfo disk "/完整路径/Aster.vdi"`。保存结果前删去用户名和宿主路径。只读核查，不要为追求“通过”降低内存或放慢虚拟时钟。
@@ -23,7 +23,7 @@
 - **UUID 已存在**：相同文件的副本仍是同一介质。先确认哪台是原机、哪台是试验机；只移除不再使用的试验机的**登记**，不要选择删除文件。如果要同时保留多台可用机，请在管理器中做独立完整克隆，或用交换工具的正式输出。不能只改 XML、只改文件名或删旧盘。
 - **虚拟化不可用 / 驱动未加载**：停止测试，先按宿主与 VirtualBox 官方文档解决硬件和驱动问题。镜像不能替代虚拟化支持。此版未承诺 ARM 主机。
 - **黑屏或找不到盘**：检查 .vbox 与 .vdi 在同一目录、非压缩包路径、磁盘正确连接、BIOS 及 VBoxVGA 自定义模式。检查是否误用了 VirtualBox 自动推荐的不同控制器。不要初始化或修复未知卷。
-- **输入被宿主占用**：释放宿主键后再次点入；Ctrl+空格若被宿主截获，可点任务栏语言标记或 F6 → 文件与输入。
+- **输入被宿主占用**：释放宿主键后再次点入；用左 Ctrl 组合，检查 Caps Lock，按字母直接输入。任务栏仅显示大小写，不再切换输入法。
 - **网络无地址**：确认虚拟线、网卡类型和 NAT，F6 → 时间与设备查看地址与收发计数。证书报错时先查时钟、来源和连接，不绕过验证。
 - **看得到计时却听不见**：检查声音输出开关、宿主混音器、客体音量和标签静音。先用 F4 断网对照。日志中的 PCM 计数不代表宿主确实有声音。
 
@@ -55,7 +55,7 @@ F4 与 F8 分开测。要验证连续播放，按宿主秒表每隔几秒记画�
 这是面向维护者的补充实验，**不是普通安装步骤**。仅在可销毁、与现用 VirtualBox 服务和机器清单完全隔离的环境执行。不要在自己的工作机上直接套用；绝不对已有虚拟机运行探针。没有 VT-x/AMD-V、内核模块或声卡时，不能用这个实验填写上面的默认配置验收表。
 
 - 取经核验的**完整 VM 包**，不登记基准，另复制到新的可写临时目录。未登记前再次校验整盘和 `.vbox`、清洁状态和配置。用完全独立的用户环境，设置 `VBOX_USER_HOME` 为临时工作目录的绝对路径下的 `config`，在当前目录工作，确认 `VBoxManage list vms` 为空、无外接卷、无运行中的机器。不要复用任何宿主清单、VirtualBox 服务或个人配置。
-- 对试验副本 `VBoxManage registervm "$PWD/Aster.vbox"`，保留 `VBoxManage showvminfo Aster` 和 `VBoxManage showmediuminfo disk "$PWD/Aster.vdi"`。此时应是默认设置。核对 IDE 连接路径、容量和 UUID。登记可能改写**副本**的 XML。只做登记检查的，到此即可 `VBoxManage unregistervm Aster`，不带删除参数。
+- 对试验副本 `VBoxManage registervm "$PWD/Aster.vbox"`，保留 `VBoxManage showvminfo "Aster 0.9.0-dev.2"` 和 `VBoxManage showmediuminfo disk "$PWD/Aster.vdi"`。此时应是默认设置。核对 IDE 连接路径、容量和 UUID。登记可能改写**副本**的 XML。只做登记检查的，到此即可 `VBoxManage unregistervm "Aster 0.9.0-dev.2"`，不带删除参数。
 - 只为本实验，将登记的试验副本临时改为 `--vm-execution-engine=recompiler --audio-driver=null --memory=992 --uart-mode1=file "$PWD/com1.log"`，保留第二份信息。CPU 限制仍为 100%，未指定时钟降速。注意这既非硬件加速，也没有声音可听。文件名、改动和复位情况必须记录。
 - `tests/vbox_probe.c` 是独立的宿主测试源码，不是客体组件。参考环境为 Linux amd64、VirtualBox 7.2.22 及同版 SDK；需自行按许可准备匹配版本的 `VBoxCAPIGlue.c`、`include`、`glue`、`../xpcom/include` 与 `VBoxRT`。用普通 C 编译器链接 `VBoxRT` 和 `dl`，只在受支持的私有测试运行时布局里加载，**不要改系统安装目录或给程序提权**。探针要求 `--boot-disposable-copy`、上述私有目录、当前 XML 的登记路径、992 MiB 与重编译器，不能代替启动前的整盘哈希检查。超时会强关试验副本，记失败；不得用个人数据。
 - 探针等待 COM1 就绪后依次抓桌面、发送 F9/F2、F1、F6、F12、相对鼠标和回车，尝试通过客体菜单关机。取图名只是期望，需核对真实画面、`S5 request, forced=0`、`PoweredOff` 及关机副本的卷。最后只移除试验机登记，不删除文件；复核未登记基准。此方法不验扬声器、真实网页或默认配置运行性能。

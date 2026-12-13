@@ -7,7 +7,7 @@
 1. 在客体正常关机，等管理器显示「已关闭」。不是暂停或「已保存」。备份**整个 VM 目录**，包括 `.vbox`、虚拟盘、Snapshots 和其他引用介质，另留一份离线副本。记录旧机名字、UUID、版本、当前快照和文件哈希。保留可直接回退的 `v0.8.0`。
 2. 有快照、链接克隆或多盘时，保留整条链，在 VirtualBox 里对**当前状态**做一次「完整克隆」，核对克隆的存储设置。只把克隆产生的、已关机的独立动态 VDI 1.1 交给工具。不要对基盘猜最新数据，也不要手动移动差分盘。工具不能从一个基盘检测到所有外部子快照，也不能替你判断 VM 是否在运行。
 3. 不对正在写入、加密、未完成合并或来历不明的盘操作。不挂载真实块设备。所有路径用自己拥有的本地空闲目录，避免网络盘、同步目录、符号链接、重定向和他人可写目录。不要以管理员身份执行。请确认有几 GiB 的可用磁盘和内存；离线校验会读取文件内容，峰值取决于各代数据量。建议 64 位宿主至少有 4 GiB 可用内存。
-4. 核实附件的 SHA-256。完整解压 `Aster-0.9.0-dev.1-Transfer.zip`。工具使用 **Python 3.11 或更新版本的标准库**；在 Debian amd64 实测。Windows 命令示例未经实机验收，PowerShell 可用 `py -3` 替换 `python3`。路径包含空格时务必加引号。Linux、macOS 要使用 UTF-8 文件名环境。不要用 `python -O` 运行测试。
+4. 核实附件的 SHA-256。完整解压 `Aster-0.9.0-dev.2-Transfer.zip`。工具使用 **Python 3.11 或更新版本的标准库**；在 Debian amd64 实测。Windows 命令示例未经实机验收，PowerShell 可用 `py -3` 替换 `python3`。路径包含空格时务必加引号。Linux、macOS 要使用 UTF-8 文件名环境。不要用 `python -O` 运行测试。
 
 ### 名称约定
 
@@ -79,7 +79,7 @@ python3 tools/check_exchange.py verify /lab/sent --compare /lab/demo/manifest.js
 
 第一条查 `OK`、外层哈希、ZIP 中央目录、命名、类型、内容、CRC、UTC 和清单（也支持 `--all` 生成的目录）。第二条**额外**把此次回传和第一次导入清单中 `Inbox/` 下的全部项目比较；适用于一次只导入一组演练作品，发回同名目录的情形。未发送的项目会列为缺少。只读，不向宿主展开客体路径。返回 0 表示所选检查一致；1 或参数错误应先停下；**3 表示导出自校验通过，但内容或时间有差异，请逐条审阅**。校验不验证发布人身份，也不表示 HTML 可以安全运行。
 
-实测例：只把 `GALLERY` 后的 `01` 改为 `41` 再发送整个项目，导出仍为 14 项、43,204 B。目录 `灯廊` 的时间和 `灯廊/index.html` 的 SHA-256、时间共两行差异；其余无差异。副本有 14 个不同的 ID，不算内容差异。若没有编辑过，出现意外差异先核对输入盘、路径、导出范围及宿主解压时是否损失时间。
+旧版交换演练例：只把 `GALLERY` 后的 `01` 改为 `41` 再发送整个项目，导出仍为 14 项、43,204 B。目录 `灯廊` 的时间和 `灯廊/index.html` 的 SHA-256、时间共两行差异；其余无差异。副本有 14 个不同的 ID，不算内容差异。若没有编辑过，出现意外差异先核对输入盘、路径、导出范围及宿主解压时是否损失时间。
 
 ### 网页应用的数据随什么走？
 
@@ -96,6 +96,23 @@ python3 tools/transfer.py rebuild /lab/live/Clone.vdi /lab/clean/Aster.vdi /lab/
 ```
 
 确认 `OK`、`manifest.json` 与计划中的文件、ID、时间和哈希，添加新目录里的 `Aster-0.9.vbox`，从原有应用图标检查记录。换系统指纹时这不是升级工具，**不能跨开发镜像重组**。旧版仅存在于内存的 IndexedDB 在关机后没有可导入的持久副本。已损坏、只读或提示回退时不要照搬此例，先看第 4 节。
+
+<a id="dev1"></a>
+
+### 从已使用的 dev.1 另建 dev.2（可选）
+
+只试新版不需要这一步。**原机正常关机后，先把整台旧机备份到另一处。** 有快照时使用当前状态的独立完整克隆，不能拿父盘代替。旧机保存状态、出现回退或损坏提示、没有确定哪份是工作盘时，先停下来。新目标是从本批完整 7z 另解出、从未开过的空盘；不能用已存资料的 dev.2 合并。
+
+以下在本版 Transfer 目录内运行，路径仅为例子。`/lab/dev1/Clone.vdi` 是旧版的关机独立克隆。`/lab/dev2/Aster.vdi` 是未用的新 VDI。`plan2`、`new2` 都不能事先存在。
+
+```sh
+python3 tools/transfer.py upgrade-dev1 /lab/dev1/Clone.vdi /lab/dev2/Aster.vdi /lab/plan2 --plan
+# 查看计划中是否有旧机的文件、应用登记和数据库。确认后：
+python3 tools/transfer.py upgrade-dev1 /lab/dev1/Clone.vdi /lab/dev2/Aster.vdi /lab/new2
+python3 tools/verify.py --system docs/SYSTEM.id --vm /lab/new2/Aster-0.9.vbox /lab/new2/Aster-0.9.vdi
+```
+
+只接受这两批固定区的指纹。工具先检查个人卷，保留目录、点文件、应用身份、有效的数据库/WAL、时间和对象编号，重建到新标识的新机。**不会复制整个旧系统或历史回退代**；已丢失的临时数据不会恢复。它不会原地改写两个输入。出现 `Stopped` 或输出没有 `OK` 不要使用。核对 `manifest.json` 后，添加 `new2/Aster-0.9.vbox`，在原应用图标内复查。旧输入偏好不再拦截字母。别删除旧备份；没有无损反向合并。`rebuild` 的同固定区限制并未放宽。
 
 ## 3　从 0.8 迁至 0.9
 
@@ -118,7 +135,7 @@ python3 tools/verify.py --system docs/SYSTEM.id --vm /lab/upgrade/Aster-0.9.vbox
 正式输出的新机和 VDI 使用新标识。工具在发布前对读回树和清单做逐项比较，复核固定区和两份输入哈希。再自行比较 `plan.json` 与 `manifest.json`，同一次迁移的 `entries` 应相同；新盘代号可重排。每次迁移都是**从旧源到全新副本**，不是把旧盘反复叠加到已用的 0.9 上。首次进桌面后再检查：
 
 - F2 按路径逐件核对名字、目录和时间。隐藏文件可在 F6 → 文件与输入打开。`.aster` 是受保护的状态目录，不是作品目录。
-- Ctrl+B 打开星板，检查 `.Board.json` 的任务。F6 对照 `.volume`；F1 → Ctrl+Shift+O 看旧 `Bookmark.url` 是否出现一条可用收藏，不点击不可信网址。
+- 在桌面按 Ctrl+B 打开星板，检查 `.Board.json` 的任务。F6 对照 `.volume`；F1 → Ctrl+Shift+O 看旧 `Bookmark.url` 是否出现一条可用收藏，不点击不可信网址。
 - 正常关机重开，确认偏好、任务、收藏没有丢失或重复；再核对旧源哈希。**新格式不能挂回旧内核**。
 
 ## 4　异常时只读救援和回退
@@ -140,7 +157,7 @@ python3 tools/transfer.py rebuild /lab/broken/Clone.vdi /lab/clean/Aster.vdi /la
 常规首次安装直接用完整 VirtualBox 包，无需 0.8。若只下载了较小的增量包，另取 **原始 0.8 发行压缩包**，重新解压一份 `Aster.vdi`，**不登记、不启动**。只适用于 `f52ea6d1031cbbbd65ebb5f333d9c94f8ecf7a00469f1fecce12b650083a7d02` 的旧版空盘；与正在使用的 0.8 机无关。先核对增量附件 SHA-256，不要手工解开 `.xz`。在本批 Transfer 目录运行：
 
 ```sh
-python3 tools/carry.py /lab/original08/Aster.vdi /lab/Aster-0.9.0-dev.1-From08.xz /lab/rebuilt
+python3 tools/carry.py /lab/original08/Aster.vdi /lab/Aster-0.9.0-dev.2-From08.xz /lab/rebuilt
 python3 tools/verify.py --profile --clean --vm /lab/rebuilt/Aster.vbox --system docs/SYSTEM.id /lab/rebuilt/Aster.vdi
 (cd /lab/rebuilt && sha256sum -c SHA256SUMS)
 ```
