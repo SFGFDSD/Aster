@@ -41,6 +41,14 @@ static void stop(void) {
             stop();                                                                                          \
         }                                                                                                    \
     } while (0)
+/* Compare through the NUL. This test is freestanding and the fixed utsname
+ * fields are longer than the expected literals, including their NULs. */
+static int literal(const char *field, const char *value) {
+    while (*value)
+        if (*field++ != *value++)
+            return 0;
+    return *field == 0;
+}
 static int make(const char *p) {
     return sys(open, p, O_CREAT | O_EXCL | O_RDWR, 0644);
 }
@@ -95,7 +103,11 @@ __attribute__((force_align_arg_pointer)) void _start(void) {
         stop();
     }
     struct utsname build;
-    test(!sys(uname, &build, 0, 0) && build.sysname[0] == 'A' && build.release[2] == '9');
+    test(!sys(uname, &build, 0, 0));
+    test(literal(build.sysname, "Aster"));
+    test(literal(build.release, "0.10.0"));
+    test(literal(build.machine, "x86_64"));
+    say("PASS uname Aster 0.10.0 x86_64");
     test(sys(mkdir, OLD, 0755, 0) == 0);
     test(sys(mkdir, OLD "/空", 0755, 0) == 0);
     f = make(OLD NOTE);
