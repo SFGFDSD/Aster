@@ -64,7 +64,7 @@ def exercise(u):
         u.click(490, 284, 2)
         snap(u, f"options-{i}", 0.26)
         m = u.mark()
-        u.click(561, 440)
+        u.click(561, 573)
         require(re.search(r"btn=1 win=\d+ a=189 k=0", u.text()[m:]), "missing discard command")
         snap(u, f"confirm-{i}", 0.44)
         u.keys(key)

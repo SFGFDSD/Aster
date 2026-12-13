@@ -13,13 +13,12 @@ sys.path.insert(0, str(R / "tools"))
 from transfer import inspect, DOCS
 
 
-def han(u, word="wodezuopin", proof=None):
+def letters(u, word="FoldJS", proof=None):
     u.keys("ctrl-spc")
     u.type(word)
     if proof:
         u.wait(0.35)
         u.shot(proof)
-    u.keys("spc", "ctrl-spc")
 
 
 def board(u, first):
@@ -101,7 +100,7 @@ def personal(p):
     s = inspect(p)[2]
     name = DOCS + b"fold.md"
     task = DOCS + b".Board.json"
-    require(s.files.get(name) == "我的作品".encode(), "changed note")
+    require(s.files.get(name) == "FoldJS".encode(), "changed note")
     require(json.loads(s.files[task]) == [{"title": "Fold", "stage": 0}], "incorrect board task")
     return [(s.files[x], s.attrs[x]) for x in [name, task]]
 
@@ -117,7 +116,7 @@ def run(image, out, media, ram, pace):
         u.wait(0.4)
         u.type("fold.md")
         u.keys("tab")
-        han(u, proof="ime-note")
+        letters(u, proof="direct-note")
         u.keys("a", "ctrl-z", "ctrl-y", "ctrl-z", "ctrl-s")
         u.wait(0.9)
         u.shot("note")

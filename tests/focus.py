@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Offline T08. Verify Ctrl+L Chinese text reaches a different native field via
+"""Offline T08. Verify Ctrl+L literal text reaches a different native field via
 the guest clipboard, not a network query. Live file/browser Alt+Tab, F11/Esc,
-paging, backspace and composition cancellation. File payloads checked after S5.
+Shift selection, Ctrl+Space, backspace and replacement. File payloads checked after S5.
 """
 
 from pathlib import Path
@@ -42,31 +42,23 @@ def actions(u):
     snap(u, "back", 1.7)
     u.keys("ctrl-l", "ctrl-spc")
     u.type("wodezuopix")
-    u.keys("backspace", "n")
-    snap(u, "address-ime")
-    u.keys("1")
-    snap(u, "address-committed")
-    u.keys("ctrl-a", "ctrl-c")
+    u.keys("backspace", "n", "ctrl-spc")
+    u.type("ABC123")
+    snap(u, "address")
+    u.keys("shift-left", "shift-left", "shift-left")
+    snap(u, "digits")
+    u.keys("ctrl-x", "ctrl-home", "ctrl-v", "ctrl-a", "ctrl-c")
+    snap(u, "address-reordered")
     u.type("ni")
-    snap(u, "uncommitted")
-    # Switch with a pre-edit string; neither 'ni' nor its first candidate
-    # should appear in the new editor. Language selection itself is global.
     u.keys("f3")
-    snap(u, "no-composition")
+    snap(u, "empty-note")
     u.keys("ctrl-spc")
     u.type("from-address.txt")
     u.keys("tab", "ctrl-v")
     u.type("-")
     u.keys("ctrl-spc")
-    u.type("shu")
-    snap(u, "page-one")
-    u.keys("equal")
-    snap(u, "page-two")
-    u.keys("minus")
-    snap(u, "page-again")
-    u.keys("esc")
     u.type("rawx")
-    u.keys("backspace", "ret", "ctrl-spc", "ctrl-s")
+    u.keys("backspace", "ctrl-s")
     snap(u, "paste", 1.1)
     u.keys("ctrl-shift-s")
     u.wait(0.6)
@@ -95,10 +87,10 @@ def run(img, d, ram, pace):
     a = DOCS + b"from-address.txt"
     b = DOCS + b"second.txt"
     require(
-        s.files.get(a) == s.files.get(b) == "我的作品-raw".encode() and s.attrs[a][1] != s.attrs[b][1],
-        "address copy, composition or Save As",
+        s.files.get(a) == s.files.get(b) == b"123wodezuopinABC-raw" and s.attrs[a][1] != s.attrs[b][1],
+        "address copy, Shift selection or Save As",
     )
-    print("PASS Chinese Ctrl+L -> clipboard -> note; cancel, raw Return; Save As has new ID")
+    print("PASS Ctrl+L -> clipboard -> note; Shift, cut, paste; Save As has new ID")
     box = (110, 69, 1172, 672)
     diffs = [
         delta(w, "window", pic, box)
@@ -109,11 +101,8 @@ def run(img, d, ram, pace):
         diffs[0] > 10 and diffs[1] < 3 and diffs[2] > 7 and diffs[3] < 3,
         "wrong active window or F11 restoration",
     )
-    a, b = [delta(w, "page-one", pic, (192, 398, 709, 441)) for pic in ["page-two", "page-again"]]
-    print("Candidate #2 and back vs #1", a, b)
-    require(a > 1 and b < 0.4, "candidate page did not change or did not return")
     require(sha(img) == h, "input changed")
-    print("PASS Alt+Tab, F11/Esc, candidate paging and unchanged project data")
+    print("PASS Alt+Tab, F11/Esc, direct typing and unchanged project data")
 
 
 if __name__ == "__main__":

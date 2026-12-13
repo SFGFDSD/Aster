@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """T04/08/12/13. Keep a regular page and a referenced app alive, change a
-Chinese heading on disk via a native input method, and refresh each. Then open
+new heading on disk via direct PS/2 input, and refresh each. Then open
 two file windows over both pages. No DOM injection or guest file backdoor.
 """
 
 import argparse
 from pathlib import Path
 from driver import VM, sha, require
-from journey import DOCS, NAME, setup, webpage, snap, han, inspect
+from journey import DOCS, NAME, setup, webpage, snap, letters, inspect
 from focus import delta
 
 ROOT = DOCS + b"Inbox/" + NAME.encode()
 PAGE = ROOT + b"/index.html"
-TEXT = "我的作品".encode()
+TEXT = "FoldJS".encode()
 
 
 def first(u):
@@ -50,7 +50,7 @@ def first(u):
     u.type("</h1>")
     u.keys("tab")
     u.type(" - ")
-    han(u, proof="replace-ime")
+    letters(u, proof="replace-letters")
     u.type("</h1>")
     snap(u, "replace")
     u.keys("ret", "ctrl-s")
@@ -129,7 +129,7 @@ def run(image, d, ram, pace):
         "identity or input changed",
     )
     print(
-        "PASS native Chinese HTML, both reloads, cold launch, original ID and all sibling data. Check headers and task rail in screenshots."
+        "PASS native edited HTML, both reloads, cold launch, original ID and all sibling data. Check headers and task rail in screenshots."
     )
 
 

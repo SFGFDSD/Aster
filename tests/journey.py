@@ -7,7 +7,7 @@ The recording is for the 1280x800 default theme and PS/2 gain. Inspect the shots
 from pathlib import Path
 import argparse, sys, subprocess, struct, zlib, json, zipfile, io
 from driver import VM, sha, require
-from desktop import han
+from desktop import letters
 from transfer import DOCS, inspect
 from sample import create, STAMP
 
@@ -126,10 +126,10 @@ def work(u):
     u.shot("app-browser")
     u.click(325, 468)
     u.keys("ctrl-a")
-    han(u, proof="web-ime")
+    letters(u, proof="web-letters")
     m = u.mark()
     u.click(578, 469)
-    u.until("app=101 saved 28 bytes", m, 15)
+    u.until("app=101 saved 22 bytes", m, 15)
     snap(u, "web-saved")
     u.keys("f1", "alt-f4")
     snap(u, "app-without-browser", 1)
@@ -271,7 +271,7 @@ def inspect_work(input, output, removed=False):
             and struct.unpack_from("<Q", r, 32)[0] == s.attrs[idx][1] + 8193,
             "app publication",
         )
-        require(json.loads(s.files[K + b"State-101"]) == [["caption", "我的作品"]], "web content")
+        require(json.loads(s.files[K + b"State-101"]) == [["caption", "FoldJS"]], "web content")
         require(
             prefs[1] == 1
             and prefs[4:7] == (2, 1, 1)

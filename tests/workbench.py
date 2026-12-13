@@ -6,14 +6,14 @@ Creates only fresh test files. Use a clean 0.9 VDI. No host directories are moun
 import argparse, sys, subprocess, os, struct, io, zipfile
 from pathlib import Path
 from driver import VM, require, sha
-from desktop import han
+from desktop import letters
 from transfer import inspect, DOCS
 from sample import STAMP
 
 R = Path(__file__).resolve().parents[1]
 IN = DOCS + b"Inbox/"
 DATA = bytes(range(256)) * 16 + b"!"
-NAME = "我的作品.txt"
+NAME = "FoldJS.txt"
 
 
 def fixture(d):
@@ -118,13 +118,13 @@ def actions(u):
         u.wait(0.65)
     select(u, "entry.txt", "before-rename")
     u.keys("ctrl-f2")
-    han(u, proof="rename-ime")
+    letters(u, proof="rename-letters")
     u.type(".txt")
     u.shot("rename")
     u.keys("ret")
     u.wait(0.8)
     u.keys("ctrl-f", "ctrl-a")
-    han(u, proof="search-ime")
+    letters(u, proof="search-letters")
     u.keys("ret")
     u.wait(1.6)
     u.keys("down")

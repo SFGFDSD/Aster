@@ -10,7 +10,7 @@ import argparse, struct
 from PIL import Image, ImageChops, ImageStat
 from driver import VM, require, sha
 from journey import setup, inspect, snap, checked, DOCS
-from desktop import han
+from desktop import letters
 
 
 def settings(u):
@@ -104,7 +104,7 @@ def ceiling(u):
     u.wait(0.7)
     u.type("ceiling.txt")
     u.keys("tab")
-    han(u)
+    letters(u)
     u.keys("f1")
     u.wait(0.7)
     u.keys("ctrl-n")
@@ -157,7 +157,7 @@ def read(d, original, stage):
             "incorrect group reset",
         )
     if stage == "ceiling":
-        require(s.files.get(DOCS + b"ceiling.txt") == "我的作品".encode(), "dirty note lost")
+        require(s.files.get(DOCS + b"ceiling.txt") == "FoldJS".encode(), "dirty note lost")
     print("PASS option payloads and original identities, times, bytes", stage)
 
 

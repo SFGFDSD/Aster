@@ -10,7 +10,7 @@ import argparse, sys, subprocess, json, hashlib
 from PIL import Image
 from echo import run as echo
 from driver import VM, require, sha
-from desktop import han
+from desktop import letters
 from journey import R, snap, exercise
 from transfer import inspect, DOCS, tree_info
 from package import check_pair
@@ -30,7 +30,7 @@ def start(img, d, ram, pace):
         u.wait(0.7)
         u.type("first.md")
         u.keys("tab")
-        han(u)
+        letters(u)
         u.keys("ctrl-s")
         snap(u, "first-save", 0.92)
         u.keys("alt-f4")
@@ -38,7 +38,7 @@ def start(img, d, ram, pace):
         u.power()
     src = d / "first/test.vdi"
     s = inspect(src)[2]
-    require(s.files.get(first) == "我的作品".encode(), "starter note missing")
+    require(s.files.get(first) == "FoldJS".encode(), "starter note missing")
     with VM(src, d / "second", ram=ram, pace=pace) as u:
         u.keys("f2")
         u.wait(0.8)
@@ -53,7 +53,7 @@ def start(img, d, ram, pace):
         u.power()
     t = inspect(d / "second/test.vdi")[2]
     require((t.files[first], t.attrs[first]) == (s.files[first], s.attrs[first]), "first note mutated")
-    print("PASS first.md, Chinese, identity and mtime after S5")
+    print("PASS first.md, direct English, identity and mtime after S5")
 
 
 def echo_frames(root):

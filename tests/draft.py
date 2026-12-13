@@ -8,14 +8,14 @@ This is neither an emulated disk short write nor a physical power cut.
 import argparse, shutil
 from pathlib import Path
 from driver import VM, require, sha
-from desktop import han
+from desktop import letters
 from journey import checked, snap, K
 from transfer import DOCS, inspect, publish
 
 DOC = DOCS + b"proof.txt"
 NEW = DOCS + b"field.md"
 PENDING = K + b"Draft"
-BODY = "我的作品".encode()
+BODY = "FoldJS".encode()
 
 
 class DraftReady(Exception):
@@ -27,7 +27,7 @@ def stop(u):
     u.wait(0.55)
     u.type("field.md")
     u.keys("tab")
-    han(u, proof="note-ime")
+    letters(u, proof="note-letters")
     u.keys("x", "ctrl-z", "ctrl-y", "ctrl-z")
     u.wait(4)
     u.shot("autosaved")

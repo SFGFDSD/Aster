@@ -8,7 +8,7 @@ import argparse, shutil
 from driver import VM, require, sha
 from journey import snap
 from focus import delta
-from desktop import han
+from desktop import letters
 from transfer import inspect, DOCS, publish
 
 NAME = DOCS + b"limit.txt"
@@ -32,10 +32,10 @@ def run(image, d, ram, pace):
     with VM(src, d / "work", ram=ram, pace=pace) as u:
         u.keys("f6")
         u.wait(1.25)
-        for query, group in [("shengyin", 3), ("xiazai", 5)]:
+        for query, group in [("sound", 3), ("downloads", 5)]:
             u.click(289, 142)
             u.keys("ctrl-a")
-            han(u, query, "settings-" + query)
+            letters(u, query, "settings-" + query)
             snap(u, "match-" + query)
             start = u.mark()
             u.click(279, 198)

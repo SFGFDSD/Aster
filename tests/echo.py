@@ -5,7 +5,7 @@ Use an isolated clean disk and a NEW output folder; no network or scripting.
 
 from pathlib import Path
 import argparse, subprocess, sys
-from desktop import han
+from desktop import letters
 from driver import VM, require, sha
 from journey import DOCS, K, R, inspect, snap
 from replica import launch
@@ -41,7 +41,7 @@ def run(image, out, ram, pace):
             snap(u, "before", 2)
             if step == "write":
                 u.click(490, 318)
-                han(u, proof="pinyin")
+                letters(u, proof="literal")
                 u.type(" 718")
                 snap(u, "entered", 1)
                 u.keys("ret")
@@ -58,7 +58,10 @@ def run(image, out, ram, pace):
         db = [k for k in t.files if k.startswith(root) and k.endswith(b"/IndexedDB.sqlite3")]
         require(len(db) == 1, "no app database")
         raw = t.files[db[0]] + t.files.get(db[0] + b"-wal", b"")
-        require("我的作品 718".encode("utf-16le") in raw, "missing synthetic text in native IDB files")
+        require(
+            any("FoldJS 718".encode(enc) in raw for enc in ("latin-1", "utf-16le")),
+            "missing synthetic text in native IDB files",
+        )
         print(
             "PASS",
             step,

@@ -97,7 +97,7 @@ def run(src, d, ram, pace):
     require(
         len(checked(orig, "Bookmarks")) == 4608
         and b"Beacon\0" in checked(orig, "Sites")
-        and json.loads(orig.files[K + b"State-101"]) == [["caption", "我的作品"]],
+        and json.loads(orig.files[K + b"State-101"]) == [["caption", "FoldJS"]],
         "wrong synthetic input",
     )
     with VM(src, d, ram=ram, pace=pace) as u:

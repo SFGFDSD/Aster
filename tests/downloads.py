@@ -7,7 +7,7 @@ site or credentials. Interactive checks need the 1280x800 default layout.
 from pathlib import Path
 import argparse, subprocess, sys, hashlib, contextlib, time
 from driver import VM, require
-from desktop import han
+from desktop import letters
 from transfer import inspect, DOCS
 from loopback import PAYLOAD
 from journey import checked, snap
@@ -57,7 +57,7 @@ def exercise(u, d):
     u.keys("f1")
     u.wait(0.5)
     u.keys("ctrl-l")
-    han(u, proof="address-ime")
+    letters(u, proof="address-letters")
     snap(u, "phrase")
     u.keys("esc")
     visit(u)
