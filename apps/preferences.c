@@ -372,8 +372,18 @@ void paint_settings(Win *win) {
                           "下载历史收藏搜索主页标签权限",
                           "网页应用管理安装",
                           "版本重置偏好关机重启"};
+    static const char *keywords[] = {
+        "appearance theme font wallpaper size zoom scale color dark light",
+        "desktop taskbar menu windows snap clock icons",
+        "files input keyboard mouse scroll english text copy paste clipboard html",
+        "time clock date calendar audio volume sound network memory devices",
+        "storage disk cleanup trash space",
+        "browser downloads history bookmarks tabs privacy search home permissions",
+        "web apps install sites favicon indexeddb",
+        "about version reset recovery restore restart power shutdown"};
     for (int i = 0; i < 8; i++) {
-        if (find.value[0] && !strstr(sections[i], find.value) && !strstr(hint[i], find.value))
+        if (find.value[0] && !strstr(sections[i], find.value) && !strstr(hint[i], find.value) &&
+            !strcasestr(keywords[i], find.value))
             continue;
         int y = Y + 72 + ri++ * 43;
         if (pg == i || hit(X + 10, y, 165, 38))

@@ -378,7 +378,7 @@ static void menu_web(int id, int app) {
         entry(W_STARTCFG, 0, "自定义新标签页…");
         separator();
         if (!windows[id].private && t && !t->home)
-            entry(W_APP, 0, "添加为应用…");
+            entry(W_APP, 0, "添加为应用…    Ctrl ⇧ A");
         entry(W_SEC, 0, "来源与权限");
     }
     entry(W_FIND, 0, "页内查找         Ctrl + F");
@@ -447,7 +447,7 @@ void web_context(int id, int a, int k) {
     if (browser(id)) {
         entry(W_STAR, 0, "加入收藏…");
         if (!windows[id].private)
-            entry(W_APP, 0, "添加为应用…");
+            entry(W_APP, 0, "添加为应用…    Ctrl ⇧ A");
     } else
         entry(W_BACKAPP, 0, "在普通浏览器中打开");
 }

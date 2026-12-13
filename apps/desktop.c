@@ -392,6 +392,16 @@ static void panel(void) {
         label("应用与文件", x + 180, y + 34, 310, 13, 0, DIM, 1);
         edit_field(&filter, x + 22, y + 66, 484, 40, SEARCH, 0, "搜索应用，按回车查找所有文件…");
         int ids[] = {WEB, FILES, NOTES, STATUS, BOARD, PHOTO, MOVIE, BTV, TRASH, HELPICON};
+        static const char *aliases[] = {"browser web",
+                                        "files explorer",
+                                        "notes editor text notepad",
+                                        "settings preferences",
+                                        "board tasks",
+                                        "photos pictures",
+                                        "movie video",
+                                        "bilibili",
+                                        "trash recycle bin",
+                                        "help shortcuts keyboard"};
         int cnt = 0;
         for (int i = 0; i < COUNT(ids) + APPCAP; i++) {
             int s = i - COUNT(ids), k = s >= 0 ? SITE_ART(s) : ids[i];
@@ -400,7 +410,8 @@ static void panel(void) {
             if (s >= 0 && (!sites[s].enabled || !(sites[s].place & 2)))
                 continue;
             const char *str = s < 0 ? names[k] : sites[s].name;
-            if (filter.value[0] && !strcasestr(str, filter.value))
+            if (filter.value[0] && !strcasestr(str, filter.value) &&
+                (s >= 0 || !strcasestr(aliases[i], filter.value)))
                 continue;
             int off = cnt++ - focus * 5;
             if (off < 0 || off >= 20)
@@ -445,7 +456,7 @@ static void panel(void) {
                            "左键拖选文字    ·    Shift + 方向键   扩展选区",
                            "Alt + Tab    切换窗口           Alt + F4    关闭",
                            "Ctrl + T   新标签          Ctrl + Shift + T   恢复标签",
-                           "Ctrl + D   收藏             Ctrl + H / J   历史 / 下载",
+                           "Ctrl + D    收藏           Ctrl + Shift + A    添加为应用",
                            "Ctrl + Shift + N   新文件夹       Ctrl + F2   重命名",
                            "Ctrl + C / X / V   复制、剪切、粘贴     Ctrl + S   保存",
                            "Esc   取消操作    ·    右 Ctrl   释放虚拟机输入"};

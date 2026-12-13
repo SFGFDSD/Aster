@@ -723,9 +723,14 @@ static void desktop(void) {
         iconitem(t, a + (w - z) / 2, b + 6, z);
         char text[260];
         displayname(t, text);
-        int tw = MIN(w, measure(text, 13, 1) + 18);
+        int size = 13;
+        /* Give a short, wide Latin name a chance to fit before ellipsizing. */
+        if (t->cmd >= 7 && !cfg.scale)
+            while (size > 11 && measure(text, size, 1) > w - 8)
+                size--;
+        int tw = MIN(w, measure(text, size, 1) + 18);
         rect(a + (w - tw) / 2, b + z + 10, tw, 22, 6, 0x03121e, .69);
-        label(text, a + 4, b + z + 21, w - 8, 13, 1, WHITE, 0);
+        label(text, a + 4, b + z + 21, w - 8, size, 1, WHITE, 0);
     }
     if (total(f) > slots)
         label("更多项目请打开文件 → 桌面", MW() - 303, HOME_Y + AVH - 38, 270, 13, 1, WHITE, 1);
