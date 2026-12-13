@@ -30,8 +30,8 @@ static int pg, mon_offset;
 static Editor find;
 static cairo_surface_t *pre[6];
 static char *sections[] = {"外观",     "桌面与窗口", "文件与输入", "时间与设备",
-                           "存储空间", "浏览偏好",   "网页应用",   "恢复与关于"};
-static int areas[] = {PHOTO, DESKICON, FILES, HELPICON, TRASH, WEB, APPICON, STATUS};
+                           "存储空间", "浏览偏好",   "网页应用",   "恢复与关于", "显示与主机"};
+static int areas[] = {PHOTO, DESKICON, FILES, HELPICON, TRASH, WEB, APPICON, STATUS, WORLD};
 int commit(void) {
     return syscall(SYS_sync) == 0;
 }
@@ -180,7 +180,7 @@ void init_settings(void) {
     }
     cfg.reserved_input = 0; /* Keep the length and offsets of Prefs v905. */
     cfg.home[511] = cfg.custom[511] = 0;
-    cfg.density = hw.width >= 1100 && hw.height >= 770 ? CLAMP(cfg.density, 0, 2) : 0;
+    cfg.density = CLAMP(cfg.density, 0, 2);
     cfg.zoom = CLAMP(cfg.zoom, 50, 200);
     cfg.light = !!cfg.light;
     if (!g_str_has_prefix(cfg.home, "https://") || !valid_url(cfg.home, 0))
@@ -371,7 +371,8 @@ void paint_settings(Win *win) {
                           "磁盘容量清理回收站",
                           "下载历史收藏搜索主页标签权限",
                           "网页应用管理安装",
-                          "版本重置偏好关机重启"};
+                          "版本重置偏好关机重启",
+                          "显示器分辨率自适应窗口全屏屏幕鼠标集成共享剪贴板复制粘贴主机增强"};
     static const char *keywords[] = {
         "appearance theme font wallpaper size zoom scale color dark light",
         "desktop taskbar menu windows snap clock icons",
@@ -380,8 +381,9 @@ void paint_settings(Win *win) {
         "storage disk cleanup trash space",
         "browser downloads history bookmarks tabs privacy search home permissions",
         "web apps install sites favicon indexeddb",
-        "about version reset recovery restore restart power shutdown"};
-    for (int i = 0; i < 8; i++) {
+        "about version reset recovery restore restart power shutdown",
+        "virtualbox guest additions clipboard display resolution screen mouse integration host"};
+    for (int i = 0; i < COUNT(sections); i++) {
         if (find.value[0] && !strstr(sections[i], find.value) && !strstr(hint[i], find.value) &&
             !strcasestr(keywords[i], find.value))
             continue;
@@ -397,13 +399,13 @@ void paint_settings(Win *win) {
     if (!ri)
         label("无匹配结果", X + 21, Y + 89, 150, 13, 0, DIM, -1);
     if (H > 475)
-        label("ASTER  /  dev.2", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
+        label("ASTER  /  0.10.0", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
     int x = X + 213, y = Y + 73, w = W - 245;
     char b[210];
     label(sections[pg], x, Y + 34, w, 23, 1, INK, -1);
     if (pg == 0 || pg == 1 || pg == 2 || pg == 3 || pg == 5)
         button(S_GROUP, pg, "还原此页", x + w - 169, Y + 16, 92, 33, 0);
-    FMT(b, "%02d / 08", pg + 1);
+    FMT(b, "%02d / 09", pg + 1);
     label(b, x + w - 66, Y + 33, 66, 12, 1, DIM, 1);
 #define ROW(i, n, v, a, k) row(x, y + (i) * 42, w, n, v, a, k)
 #define TOG(i, n, k) toggle(x, y + (i) * 42, w, n, k)
@@ -443,7 +445,7 @@ void paint_settings(Win *win) {
         ROW(2, "自选图片", cfg.wall == 6 ? base(cfg.custom) : "从文件选择…", S_PICK, 0);
         ROW(3, "壁纸布局", cfg.fit ? "完整适应" : "裁切填充", S_TOGGLE, 11);
         button(S_FONTS, 0, cfg.scale ? "字号 · 较大" : "字号 · 标准", x, y + 172, w / 2 - 6, 32, 0);
-        FMT(b, "界面缩放 · %d%%", 100 + cfg.density * 10);
+        FMT(b, "界面缩放 · %d%%", 100 + density() * 10);
         button(S_DENSITY, 0, b, x + w / 2 + 5, y + 172, w / 2 - 5, 32, 0);
     } else if (pg == 1) {
         TOG(0, "任务栏贴顶", 1);
@@ -482,7 +484,7 @@ void paint_settings(Win *win) {
         TOG(7, "反向滚动", 9);
         FMT(b, "每格 %d 步", cfg.scroll);
         ROW(8, "滚动幅度", b, S_STEP, 0);
-        FMT(b, "指针速度  %d%%", cfg.speed);
+        FMT(b, "PS/2 速度  %d%%", cfg.speed);
         label(b, x + 10, y + 401, 170, 13, 0, INK, -1);
         range(S_SPEED, x + 161, y + 382, w - 177, cfg.speed - 40, 160);
     } else if (pg == 3) {
@@ -504,13 +506,13 @@ void paint_settings(Win *win) {
             0, 0);
         FMT(b, "%u   /   %u", hw.rx, hw.tx);
         ROW(4, "收包 / 发包", b, 0, 0);
-        FMT(b, "%d × %d   ·   VBE", hw.width, hw.height);
-        ROW(5, "显示设备", b, 0, 0);
+        FMT(b, "%d × %d   ·   管理…", hw.width, hw.height);
+        ROW(5, "显示与主机", b, S_PAGE, 8);
         FMT(b, "%d / %d MiB", hw.ram_total - hw.ram_free, hw.ram_total);
         ROW(6, "内存已用 / 可管理", b, 0, 0);
         FMT(b, "%d / %d / %d", hw.processes, hw.tasks, hw.descriptors);
         ROW(7, "进程 / 任务 / 描述符", b, 0, 0);
-        ROW(8, "键鼠", "PS/2     US", 0, 0);
+        ROW(8, "键鼠", (host_info.flags & LINK_ABS) ? "集成指针   /   US" : "PS/2   /   US", 0, 0);
         ROW(9, "系统时区", "Asia / Shanghai", 0, 0);
     } else if (pg == 4)
         storage(x, y, w);
@@ -554,9 +556,11 @@ void paint_settings(Win *win) {
             button(S_SITE, -2, "上一页", x, y + 369, 92, 32, 0);
             button(S_SITE, -1, "下一页", x + 101, y + 369, 92, 32, 0);
         }
+    } else if (pg == 8) {
+        host_page(x, y, w);
     } else {
         logo(x + 36, y + 45, 49, ACCENT);
-        label("Aster  0.9.0-dev.2    /    折芒", x + 82, y + 31, w - 95, 23, 1, INK, -1);
+        label("Aster  0.10.0    /    折芒", x + 82, y + 31, w - 95, 23, 1, INK, -1);
         FMT(b, "自研 x86-64 内核   ·   WebKitGTK %u.%u.%u", webkit_get_major_version(),
             webkit_get_minor_version(), webkit_get_micro_version());
         label(b, x + 82, y + 64, w - 95, 13, 0, DIM, -1);
@@ -615,6 +619,9 @@ void paint_calendar(int x, int y) {
 }
 void settings_mouse(int a, int k) {
     switch (a) {
+        case S_FOLLOW:
+        case S_RESOLUTION:
+        case S_HOSTTEXT: host_action(a, k); return;
         case S_CHECK: settings(k); return;
         case S_SEARCH: pick_editor(&find); break;
         case S_PAGE:

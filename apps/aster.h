@@ -96,7 +96,7 @@ typedef struct {
 typedef struct {
     int x, y, w, h, visible, full;
     Box saved;
-    int live, kind, app, selected, private, shown;
+    int live, kind, app, selected, private, shown, dock;
     char title[256];
 } Win;
 typedef struct {
@@ -180,11 +180,15 @@ static inline int inside(int x, int y, int a, int b, int w, int h) {
     return x >= a && x < a + w && y >= b && y < b + h;
 }
 /* Window coordinates are logical; the video mode and AS_PRESENT stay native. */
+/* Suspend enlargement on a small host window, without losing the saved choice. */
+static inline int density(void) {
+    return hw.width >= 1100 && hw.height >= 770 ? cfg.density : 0;
+}
 static inline int MW(void) {
-    return hw.width * 10 / (10 + cfg.density);
+    return hw.width * 10 / (10 + density());
 }
 static inline int MH(void) {
-    return hw.height * 10 / (10 + cfg.density);
+    return hw.height * 10 / (10 + density());
 }
 static inline const char *base(const char *s) {
     const char *b = strrchr(s, '/');
@@ -377,6 +381,9 @@ enum {
     S_SNAP,
     S_SNAP_OK,
     S_DENY_POPUP,
+    S_FOLLOW,
+    S_RESOLUTION,
+    S_HOSTTEXT,
     W0 = 300,
     W_PAGE,
     W_TAB,
@@ -472,6 +479,7 @@ void ring(double, double, double, double, unsigned, double);
 void line(double, double, double, double, double, unsigned, double);
 void label(const char *, int x, int y, int width, int sz, int bold, unsigned c, int align);
 int measure(const char *, int, int);
+void facet(int x, int y, int n);
 void logo(int x, int y, int size, unsigned c);
 /* Extended glyph codes are for drawing only, never persisted as Site.glyph. */
 #define SITE_ART(k) (ICON_N + (k))
@@ -532,6 +540,15 @@ void settings(int page);
 void paint_calendar(int, int);
 void paint_quick(int, int);
 int display_start(int, int);
+void display_resize(int, int);
+extern HostLink host_info;
+void host_page(int, int, int);
+void host_action(int, int);
+void host_poll(void);
+void host_resize(void);
+int desktop_mode(int, int);
+void host_copy_text(const char *);
+void host_web_copy(void);
 guint aster_symbol(int, int, int);
 guint aster_keycode(int);
 const char *launcher_search(void);

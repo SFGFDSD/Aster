@@ -3,12 +3,14 @@
  * Read CLIPBOARD at paste time, not PRIMARY (a mere selection), and never
  * guess how long a remote WebProcess will take to complete a copy. */
 void copy_text(const char *s) {
-    if (g_utf8_validate(s, -1, NULL))
+    if (g_utf8_validate(s, -1, NULL)) {
         gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), s, -1);
+        host_copy_text(s);
+    }
 }
 char *paste_text(void) {
     /* The only owner supported by our in-process Broadway display is local.
-     * No X server, host clipboard or nested wait for an external provider. */
+     * Host imports, if enabled, arrive as native text before this call. */
     if (!gdk_selection_owner_get(GDK_SELECTION_CLIPBOARD))
         return NULL;
     char *v = gtk_clipboard_wait_for_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));

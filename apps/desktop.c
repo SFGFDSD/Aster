@@ -79,6 +79,7 @@ void edit_field(Editor *e, int x, int y, int w, int h, int a, int k, const char 
         label(e->value, x + 11, y + h / 2, w - 20, 14, 0, INK, -1);
     edit_hit(e, a, k, (Box){x, y, w, h}, x + 11, 14);
 }
+static void project_wall(void);
 void update_wall(void) {
     if (wallpaper)
         cairo_surface_destroy(wallpaper);
@@ -88,6 +89,9 @@ void update_wall(void) {
         wallpaper = load_image(wallfiles[0], 1280);
         toast("已回退到内置壁纸");
     }
+    project_wall();
+}
+static void project_wall(void) {
     cairo_t *prior = cr;
     cr = cairo_create(background);
     rect(0, 0, MW(), MH(), 0, 0x102234, 1);
@@ -112,14 +116,22 @@ static void geometry(int i, Box b) {
     Win *w = &windows[i];
     int wmin = kind(i) == STATUS ? 670 : kind(i) == NOTES ? 380 : kind(i) == FILES ? 530 : 340;
     w->w = CLAMP(b.w, wmin, MW());
-    w->h = CLAMP(b.h, kind(i) == STATUS ? 557 : 266, AVH);
+    w->h = CLAMP(b.h, kind(i) == STATUS ? MIN(557, AVH) : 266, AVH);
     w->x = CLAMP(b.x, 0, MW() - w->w);
     w->y = CLAMP(b.y, HOME_Y, HOME_Y + AVH - w->h);
     dirty = 1;
 }
-void set_scale(void) {
+/* Track which half/quarter owns a snapped window. Odd widths use all pixels. */
+static Box dock_box(int dock) {
+    int right = dock & 2, bottom = dock & 8;
+    int x = right ? MW() / 2 : 0;
+    int y = bottom ? AVH / 2 : 0;
+    return (Box){x, HOME_Y + y, right ? MW() - x : MW() / 2, (dock & 4) ? AVH / 2 : AVH - y};
+}
+static void reflow(int reload) {
     if (!screen || !cr)
         return;
+    display_resize(MW(), MH());
     cairo_identity_matrix(cr);
     cairo_scale(cr, (double)hw.width / MW(), (double)hw.height / MH());
     mx = CLAMP(hw.x * MW() / hw.width, 0, MW() - 1);
@@ -128,12 +140,19 @@ void set_scale(void) {
         Win *w = windows + i;
         if (!w->live)
             continue;
-        Box b = w->full ? (Box){0, HOME_Y, MW(), AVH} : (Box){w->x, w->y, w->w, w->h};
+        Box b = w->full ? (Box){0, HOME_Y, MW(), AVH}
+                : w->dock ? dock_box(w->dock) : (Box){w->x, w->y, w->w, w->h};
         geometry(i, b);
         if (webwin(i))
             web_size(i);
     }
-    update_wall();
+    if (reload || !wallpaper)
+        update_wall();
+    else
+        project_wall();
+}
+void set_scale(void) {
+    reflow(1);
 }
 void fullscreen(int en) {
     int before = fullpage;
@@ -557,7 +576,7 @@ static int track(int start, int id, int ic, const char *name, int a, int k, int 
     add_hit(a, k, start, y, len, 54);
     return start + len + 4;
 }
-static void facet(int x, int y, int n) {
+void facet(int x, int y, int n) {
     cairo_move_to(cr, x, y + n);
     cairo_line_to(cr, x + n, y);
     cairo_line_to(cr, x + 2 * n, y);
@@ -696,11 +715,11 @@ static void frame(void) {
         Tab *t = view_for(id);
         Box b = wb(id);
         if (!web_overlay(id) && t && t->ready && !t->error && !t->home && b.w == t->w && b.h == t->h) {
-            if (!cfg.density && web_present(t, b.x, b.y))
+            if (!density() && web_present(t, b.x, b.y))
                 return;
             /* Scale only the changed region, preserving the same coordinate transform
     and bilinear source origin as in the full desktop compositor. */
-            if (cfg.density && t->frame && t->update.w > 0 && t->update.h > 0) {
+            if (density() && t->frame && t->update.w > 0 && t->update.h > 0) {
                 Box u = t->update;
                 int a = MAX(0, u.x - 2), d = MAX(0, u.y - 2), w = MIN(t->w, u.x + u.w + 2) - a,
                     h = MIN(t->h, u.y + u.h + 2) - d;
@@ -909,6 +928,7 @@ void act(int id, int a, int k) {
 }
 static void move_window(void) {
     Win *w = windows + down.id;
+    w->dock = 0;
     Box b = startbox;
     int dx = mx - ax, dy = my - ay;
     if (down.a == MOVE) {
@@ -927,8 +947,7 @@ static void move_window(void) {
             int l = mx<11, r = mx> MW() - 12, t = my < HOME_Y + 10, bot = my >= HOME_Y + AVH - 11;
             if (l || r) {
                 snap = 2;
-                snapbox = (Box){r ? MW() / 2 : 0, HOME_Y + (bot ? AVH / 2 : 0), MW() / 2,
-                                (bot || t) ? AVH / 2 : AVH};
+                snapbox = dock_box((r ? 2 : 1) | (t ? 4 : bot ? 8 : 0));
             } else if (t) {
                 snap = 1;
                 snapbox = (Box){0, HOME_Y, MW(), AVH};
@@ -1193,6 +1212,8 @@ static void input(Event *e) {
                     windows[id].saved = startbox;
                     geometry(id, snapbox);
                     windows[id].full = snap == 1;
+                    windows[id].dock = snap == 1 ? 0 : (snapbox.x ? 2 : 1) |
+                        (snapbox.y > HOME_Y ? 8 : snapbox.h < AVH ? 4 : 0);
                 }
                 if (webwin(id))
                     web_size(id);
@@ -1348,6 +1369,14 @@ static void keyboard(Event *e) {
         key_to_field(sym, code);
         return;
     }
+    if (alt && ctrl && (code == 32 || code == 11)) {
+        dismiss();
+        if (code == 32)
+            settings(8); /* Ctrl+Alt+D */
+        else
+            host_action(S_RESOLUTION, 1); /* recovery: Ctrl+Alt+0 */
+        return;
+    }
     if (alt && code == 15) {
         dismiss();
         cycle();
@@ -1409,10 +1438,51 @@ static void keyboard(Event *e) {
     if (sym)
         key_to_field(sym, code);
 }
+/* Allocate the next canvas before committing the new scan-out mode. Never
+ * destroy live application surfaces to discover that a change is impossible.
+ * Returns -1 for deferred, 0 for rejected, 1 for committed. */
+int desktop_mode(int w, int h) {
+    if (w == hw.width && h == hw.height)
+        return 1;
+    if (buttons || hw.buttons || dragging || heldweb >= 0 || down.a || web_input_wait())
+        return -1;
+    if (w * h > hw.width * hw.height && hw.ram_free < 56 + (w * h * 22 >> 20)) {
+        toast("内存余量不足 · 请关闭不用的窗口再调高分辨率");
+        return 0;
+    }
+    cairo_surface_t *a = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+    cairo_surface_t *b = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+    cairo_t *c = cairo_create(a);
+    int ready = !cairo_surface_status(a) && !cairo_surface_status(b) && !cairo_status(c);
+    if (!ready || syscall(AS_RESOLUTION, w, h)) {
+        int again = ready && errno == EAGAIN;
+        cairo_destroy(c);
+        cairo_surface_destroy(a);
+        cairo_surface_destroy(b);
+        if (!again)
+            toast("未能切换显示模式 · 保留原尺寸");
+        return again ? -1 : 0;
+    }
+    cairo_destroy(cr);
+    cairo_surface_destroy(screen);
+    cairo_surface_destroy(background);
+    screen = a;
+    background = b;
+    cr = c;
+    syscall(AS_QUERY, &hw, sizeof hw, ASTER_INFO_VERSION);
+    tip = peek = hoverpeek = snap = hint_at = 0;
+    over = -1;
+    if (menu && !dlg.action)
+        dismiss();
+    reflow(0);
+    fprintf(stderr, "[desk] native=%dx%d logical=%dx%d\n", hw.width, hw.height, MW(), MH());
+    return 1;
+}
 static gboolean run(gpointer data) {
     unsigned ip = hw.ip;
     int nic = hw.nic;
     syscall(AS_QUERY, &hw, sizeof hw, ASTER_INFO_VERSION);
+    host_poll();
     if (ip != hw.ip || nic != hw.nic)
         dirty = 1;
     time_t now = time(NULL);
@@ -1450,6 +1520,7 @@ static gboolean run(gpointer data) {
     zip_tick();
     web_tick();
     site_barrier();
+    host_resize();
     frame();
     return G_SOURCE_CONTINUE;
 }
@@ -1482,7 +1553,7 @@ int main(void) {
         toast(hw.fs_health == 1 ? "使用可读的一代 · 只读保护，先备份再离线恢复"
                                 : "个人卷异常，已锁定写入，请从副本恢复");
     run(NULL);
-    fprintf(stderr, "[Aster] desktop ready %dx%d · 0.9.0-dev.2 Fold\n", MW(), MH());
+    fprintf(stderr, "[Aster] desktop ready %dx%d · 0.10.0 Fold\n", MW(), MH());
     g_timeout_add(13, run, NULL);
     gtk_main();
     return 0;

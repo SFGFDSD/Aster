@@ -597,6 +597,8 @@ void web_act(int id, int a, int k) {
                                  : k == 'x' ? WEBKIT_EDITING_COMMAND_CUT
                                  : k == 'v' ? WEBKIT_EDITING_COMMAND_PASTE
                                             : WEBKIT_EDITING_COMMAND_SELECT_ALL;
+                if (k == 'c' || k == 'x')
+                    host_web_copy();
                 webkit_web_view_execute_editing_command(v, op);
                 web_input_fence(t);
             }
@@ -889,6 +891,9 @@ void web_key(int id, guint sym, int code, int press) {
             return;
         }
     }
-    if (t->view && !editing && !t->error && !c->panel)
+    if (t->view && !editing && !t->error && !c->panel) {
+        if (press && ctrl && !alt && (lower == 'c' || lower == 'x'))
+            host_web_copy();
         web_forward_key(id, sym, code, press);
+    }
 }

@@ -9,6 +9,7 @@
  */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
 #include <stddef.h>
@@ -122,12 +123,26 @@ static int incoming(Client *c) {
     }
     return 1;
 }
-static void listen_local(int server, int width, int height) {
-    struct pollfd p[LIMIT];
+/* Private parent-to-display control pipe: update existing Broadway screens
+ * as well as clients that arrive after a resolution or density change. */
+static int updates = -1;
+void display_resize(int width, int height) {
+    static int w, h;
+    if (updates < 0 || (w == width && h == height))
+        return;
+    Word size[2] = {width, height};
+    if (write(updates, size, sizeof size) == sizeof size) {
+        w = width;
+        h = height;
+    }
+}
+static void listen_local(int server, int width, int height, int control) {
+    struct pollfd p[LIMIT + 1];
+    p[LIMIT] = (struct pollfd){control, POLLIN, 0};
     for (int i = 0; i < LIMIT; i++)
         p[i] = (struct pollfd){i ? -1 : server, POLLIN, 0};
     for (;;) {
-        if (poll(p, LIMIT, -1) < 0) {
+        if (poll(p, LIMIT + 1, -1) < 0) {
             if (errno == EINTR)
                 continue;
             return;
@@ -137,6 +152,18 @@ static void listen_local(int server, int width, int height) {
                 close(p[i].fd);
                 p[i].fd = -1;
             }
+        if (p[LIMIT].revents) {
+            Word size[2];
+            if (read(control, size, sizeof size) != sizeof size)
+                return;
+            width = size[0];
+            height = size[1];
+            for (int i = 1; i < LIMIT; ++i)
+                if (p[i].fd >= 0 && !notify(clients + i, 0, 'd', width, height)) {
+                    close(p[i].fd);
+                    p[i].fd = -1;
+                }
+        }
         if (p[0].revents & POLLIN) {
             int fd = accept4(server, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
             if (fd < 0)
@@ -175,11 +202,22 @@ int display_start(int width, int height) {
         close(fd);
         return -1;
     }
+    int pair[2];
+    if (pipe2(pair, O_NONBLOCK | O_CLOEXEC)) {
+        close(fd);
+        return -1;
+    }
     int child = fork();
     if (!child) {
-        listen_local(fd, width, height);
+        close(pair[1]);
+        listen_local(fd, width, height, pair[0]);
         _exit(1);
     }
     close(fd);
+    close(pair[0]);
+    if (child < 0)
+        close(pair[1]);
+    else
+        updates = pair[1];
     return child;
 }

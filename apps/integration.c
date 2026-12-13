@@ -1,0 +1,231 @@
+#include "aster.h"
+/* Display and host controls are deliberately session-scoped. This is not a
+ * global clipboard sniffer: only copies initiated in our editors and explicit
+ * copy/cut commands that changed WebKit's CLIPBOARD may be offered. */
+HostLink host_info;
+static int manual, pending, next_w, next_h, first_poll = 1;
+static uint64_t deadline, began;
+static const int sizes[][2] = {{1024, 768}, {1280, 800},  {1366, 768},
+                               {1600, 900}, {1920, 1080}, {2560, 1440}};
+static guint16 units[HOST_TEXT_BYTES / 2];
+static char *previous, *imported;
+static int awaiting_copy;
+static unsigned delivered;
+
+static int preset_width(int i) {
+    /* Standard VGA in QEMU rounds XRES down to a multiple of eight.
+     * VBoxVGA has no such restriction, including on host hints. */
+    int w = sizes[i][0];
+    return (host_info.flags & LINK_STEP8) ? w & ~7 : w;
+}
+static int fits(int w, int h) {
+    return (host_info.flags & LINK_MODE) && w >= MODE_MIN_W && h >= MODE_MIN_H && w <= MODE_MAX_W &&
+           h <= MODE_MAX_H && (unsigned)w * h * 4 <= host_info.video_bytes;
+}
+static void schedule(int w, int h, int automatic) {
+    if (!fits(w, h)) {
+        pending = 0;
+        toast("此尺寸超出当前显示设备的范围");
+        return;
+    }
+    if (!pending)
+        began = hw.uptime;
+    next_w = w;
+    next_h = h;
+    pending = (w != hw.width || h != hw.height);
+    deadline = automatic ? MIN(began + 550, hw.uptime + 100) : hw.uptime;
+    dirty = 1;
+}
+static void follow(void) {
+    if (!host_info.hint_serial || manual || !(host_info.flags & LINK_FIT))
+        return;
+    unsigned w = CLAMP(host_info.hint_w, MODE_MIN_W, MODE_MAX_W);
+    unsigned h = CLAMP(host_info.hint_h, MODE_MIN_H, MODE_MAX_H);
+    schedule(w, h, 1);
+}
+void host_resize(void) {
+    if (pending && hw.uptime >= deadline && desktop_mode(next_w, next_h) >= 0)
+        pending = 0;
+}
+static void forget_copy(void) {
+    g_clear_pointer(&previous, g_free);
+    awaiting_copy = 0;
+}
+static void forget_import(void) {
+    if (imported) {
+        char *s = paste_text();
+        if (s && EQ(imported, s))
+            gtk_clipboard_clear(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
+        g_free(s);
+        g_clear_pointer(&imported, g_free);
+    }
+}
+void host_web_copy(void) {
+    if (host_info.text_state != TEXT_READY)
+        return;
+    forget_copy();
+    previous = paste_text();
+    awaiting_copy = 1;
+}
+void host_copy_text(const char *s) {
+    forget_copy();
+    g_clear_pointer(&imported, g_free);
+    if (host_info.text_state != TEXT_READY || !s || !*s)
+        return;
+    if (strlen(s) > 3 * (HOST_TEXT_BYTES / 2 - 1)) {
+        toast("文字较长 · 仅在 Aster 内复制");
+        return;
+    }
+    /* Wire representation is NUL-terminated UTF-16LE with Windows line ends.
+     * This guest is little endian. Do not double the CR in existing CRLF. */
+    GString *crlf = g_string_new(NULL);
+    for (const char *p = s; *p; p++) {
+        if (*p == '\n' && (p == s || p[-1] != '\r'))
+            g_string_append_c(crlf, '\r');
+        g_string_append_c(crlf, *p);
+    }
+    glong n = 0;
+    gunichar2 *text = g_utf8_to_utf16(crlf->str, crlf->len, NULL, &n, NULL);
+    g_string_free(crlf, TRUE);
+    if (!text || n >= COUNT(units) || syscall(AS_HOSTTEXT, TEXT_SEND, text, 2 * (n + 1)))
+        toast("未共享这段文字 · 本机剪贴板仍可用");
+    g_free(text);
+}
+static void receive(void) {
+    int n = syscall(AS_HOSTTEXT, TEXT_TAKE, units, sizeof units);
+    delivered = host_info.text_in;
+    if (n < 4 || n > HOST_TEXT_BYTES || (n & 1))
+        return;
+    char *s = g_utf16_to_utf8(units, n / 2 - 1, NULL, NULL, NULL);
+    memset(units, 0, n);
+    if (!s)
+        return;
+    char *q = s;
+    for (char *p = s; *p; p++)
+        if (*p != '\r' || p[1] != '\n')
+            *q++ = *p;
+    *q = 0;
+    g_free(imported);
+    imported = s;
+    /* Not copy_text(): an import must never trigger a fresh export. */
+    gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), s, -1);
+}
+void host_poll(void) {
+    if (!first_poll && !(host_info.flags & LINK_HOST))
+        return;
+    first_poll = 0;
+    HostLink last = host_info;
+    if (syscall(AS_LINK, &host_info, sizeof host_info))
+        return;
+    if (last.hint_serial != host_info.hint_serial)
+        follow();
+    if (kind(front()) == STATUS && memcmp(&last, &host_info, sizeof last))
+        dirty = 1;
+    if (last.text_error != host_info.text_error)
+        toast(host_info.text_state == TEXT_ERROR ? "未能连接文字通道 · 请重新启用"
+                                                 : "未能交换这段文字 · 检查主机方向和长度");
+    if (host_info.text_state != TEXT_READY) {
+        forget_copy();
+        forget_import();
+        delivered = host_info.text_in;
+        return;
+    }
+    if (awaiting_copy) {
+        /* Reuse the browser's same-view editing fence, not an arbitrary timer. */
+        if (web_input_wait())
+            return;
+        char *s = paste_text();
+        if (s && (!previous || !EQ(s, previous)))
+            host_copy_text(s);
+        g_free(s);
+        forget_copy();
+    }
+    if (delivered != host_info.text_in)
+        receive();
+}
+void host_action(int action, int key) {
+    if (action == S_HOSTTEXT && (host_info.flags & LINK_HOST)) {
+        int stop = host_info.text_state == TEXT_READY || host_info.text_state == TEXT_OPENING;
+        if (syscall(AS_HOSTTEXT, stop ? TEXT_END : TEXT_BEGIN, 0, 0))
+            toast("通道尚未释放 · 请稍后重试");
+        host_poll();
+    } else if (action == S_FOLLOW && (host_info.flags & LINK_FIT)) {
+        manual = !manual;
+        pending = 0;
+        follow();
+    } else if (action == S_RESOLUTION && (unsigned)key < COUNT(sizes)) {
+        if (!fits(preset_width(key), sizes[key][1])) {
+            toast("当前显卡不支持这一模式");
+            return;
+        }
+        manual = 1;
+        schedule(preset_width(key), sizes[key][1], 0);
+    }
+    dirty = 1;
+}
+static void monitor(int x, int y) {
+    border(x, y, 54, 35, 5, ACCENT, 1);
+    rect(x + 5, y + 5, 44, 25, 2, ACCENT, .12);
+    facet(x + 5, y + 5, 12);
+    logo(x + 29, y + 18, 15, ACCENT);
+    rect(x + 26, y + 35, 2, 6, 0, ACCENT, 1);
+    rect(x + 16, y + 41, 22, 2, 1, ACCENT, 1);
+}
+void host_page(int x, int y, int w) {
+    char b[156];
+    int f = host_info.flags, host = f & LINK_HOST, auto_fit = f & LINK_FIT;
+    rect(x, y, w, 81, 10, TINT, 1);
+    monitor(x + 18, y + 19);
+    FMT(b, "%d × %d", hw.width, hw.height);
+    label(b, x + 89, y + 28, w - 229, 21, 1, INK, -1);
+    FMT(b, "%s   /   %d%%",
+        host              ? "VirtualBox"
+        : (f & LINK_MODE) ? "VBE · DISPI"
+                          : "VBE",
+        100 + 10 * density());
+    label(b, x + 90, y + 55, w - 215, 12, 0, DIM, -1);
+    if (auto_fit)
+        button(S_FOLLOW, 0, manual ? "恢复跟随" : "跟随窗口 · 开", x + w - 138, y + 22, 119, 37, !manual);
+    else
+        label((f & LINK_MODE) ? "手动设置" : "启动模式", x + w - 135, y + 41, 112, 13, 1, DIM, 1);
+    label("固定分辨率", x + 1, y + 108, 115, 14, 1, INK, -1);
+    label("本次启动有效    ·    Ctrl + Alt + 0 回到 1280 × 800", x + 113, y + 108, w - 114, 12, 0, DIM, 1);
+    int cell = (w - 20) / 3;
+    for (int i = 0; i < COUNT(sizes); i++) {
+        int a = preset_width(i), z = sizes[i][1];
+        int cx = x + i % 3 * (cell + 10), cy = y + 128 + i / 3 * 46;
+        FMT(b, "%d × %d", a, z);
+        if (fits(a, z))
+            button(S_RESOLUTION, i, b, cx, cy, cell, 37,
+                   (!auto_fit || manual) && hw.width == a && hw.height == z);
+        else {
+            border(cx, cy, cell, 37, 6, LINE, 1);
+            label(b, cx, cy + 18, cell, 13, 0, DIM, 0);
+        }
+    }
+    label("鼠标", x + 1, y + 241, 92, 14, 1, INK, -1);
+    label((f & LINK_ABS)     ? "已集成 · 移出窗口即可返回主机"
+          : (f & LINK_MOUSE) ? "支持集成 · 将主机指针移入窗口"
+                             : "PS/2 · 相对移动",
+          x + 95, y + 241, w - 97, 13, 0, DIM, 1);
+    rect(x, y + 266, w, 1, 0, LINE, 1);
+    label("共享文字剪贴板", x + 1, y + 298, w - 150, 16, 1, INK, -1);
+    if (!host) {
+        label("未检测到 VirtualBox 通道。文字仍可在系统内互贴。", x, y + 337, w, 14, 0, DIM, -1);
+        return;
+    }
+    unsigned state = host_info.text_state;
+    int active = state == TEXT_READY || state == TEXT_OPENING;
+    button(S_HOSTTEXT, 0, active ? "断开共享" : "本次启用", x + w - 121, y + 280, 120, 37, !active);
+    label("在 VirtualBox 的「设备 → 共享剪贴板」选择「双向」。", x + 1, y + 340, w, 13, 0, INK, -1);
+    label("两端都能读取复制的文字。请勿复制密码或验证码。", x + 1, y + 364, w, 13, 0, DIM, -1);
+    if (state == TEXT_READY) {
+        FMT(b, "客体就绪    /    收到 %u 次    ·    应答 %u 次", host_info.text_in, host_info.text_out);
+    } else
+        FMT(b, "%s    /    仅文字 · 不共享文件",
+            active                ? "正在连接"
+            : state == TEXT_ERROR ? "连接失败"
+                                  : "已关闭");
+    dot(x + 6, y + 404, 4, active ? ACCENT : DIM, 1);
+    label(b, x + 18, y + 404, w - 20, 13, 1, active ? ACCENT : DIM, -1);
+}
