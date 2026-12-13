@@ -143,9 +143,9 @@ static void identify_display(void) {
         return;
     u32 id = dispi(0), x = dispi(1), y = dispi(2), w = dispi(6), rows = dispi(7);
     logk("[scan] id=%x %ux%u stride=%u rows=%u\n", id, x, y, w, rows);
-    if (!((id >= 0xb0c0 && id <= 0xb0c5) || (id >= 0xbe00 && id <= 0xbe03)) ||
-        x != (unsigned)hw.width || y != (unsigned)hw.height || w != x || pitch != hw.width ||
-        rows < y || dispi(3) != 32 || !(dispi(4) & 1))
+    if (!((id >= 0xb0c0 && id <= 0xb0c5) || (id >= 0xbe00 && id <= 0xbe03)) || x != (unsigned)hw.width ||
+        y != (unsigned)hw.height || w != x || pitch != hw.width || rows < y || dispi(3) != 32 ||
+        !(dispi(4) & 1))
         return;
     /* Conservative bound: do not assume 64 MiB just because our XML sets it. */
     bridge.video_bytes = min((u64)rows * w * 4, 0x100000000UL - phys(fb));
@@ -187,9 +187,9 @@ static void video_init(void) {
     hw.x = hw.width / 2;
     hw.y = hw.height / 2;
     logk("VBE linear %dx%d XRGB stride=%d at %p\n", hw.width, hw.height, pitch, fb);
-    if (hw.width > MODE_MAX_W || hw.height > MODE_MAX_H || hw.width < MODE_MIN_W ||
-        hw.height < MODE_MIN_H || pitch < hw.width || pitch > 8192 ||
-        !phys(fb) || phys(fb) + (u64)pitch * hw.height * 4 > 0x100000000UL)
+    if (hw.width > MODE_MAX_W || hw.height > MODE_MAX_H || hw.width < MODE_MIN_W || hw.height < MODE_MIN_H ||
+        pitch < hw.width || pitch > 8192 || !phys(fb) ||
+        phys(fb) + (u64)pitch * hw.height * 4 > 0x100000000UL)
         panic("invalid VBE mode");
     identify_display();
     for (int y = 0; y < hw.height; y++)
@@ -218,7 +218,8 @@ static void blit(u32 *s, int stride, int x, int y, int w, int h) {
         u32 *d = shadow + (y + j) * hw.width + x;
         const u32 *b = s + j * stride;
         int l = 0, r = w;
-        while (!fresh && l + 4 <= r && *(u64 *)(d + l) == *(u64 *)(b + l) && *(u64 *)(d + l + 2) == *(u64 *)(b + l + 2))
+        while (!fresh && l + 4 <= r && *(u64 *)(d + l) == *(u64 *)(b + l) &&
+               *(u64 *)(d + l + 2) == *(u64 *)(b + l + 2))
             l += 4;
         while (!fresh && r - 2 >= l && *(u64 *)(d + r - 2) == *(u64 *)(b + r - 2))
             r -= 2;
