@@ -1,23 +1,23 @@
-# Aster 0.10.0 · 维护者交接
+# Aster 0.10.0 · 下载、复编与核验
 
 ## 文件与角色
 
-附件下文略去 `Aster-0.10.0-` 前缀。
+从 [v0.10.0 发行页](https://github.com/SFGFDSD/Aster/releases/tag/v0.10.0) 取同一版文件。附件下文略去 `Aster-0.10.0-` 前缀。GitHub 自动生成的两份源代码压缩包**不是**可启动整机。
 
 | 附件 | 用法 |
 |---|---|
 | `VirtualBox.7z` | 唯一必需的开机包。含配套 `.vbox`、未启动的 `.vdi`、文档、校验和与许可。完整解压到新目录，仅登记可写副本。 |
 | `Transfer.zip` | 离线工具，Python 3.11+。含 `Pair.html`、`Window.html`、`IndexedDB.html`、灯廊样例与说明。 |
 | `From-dev2.xz` | 仅限另一份从原始 **dev.2** 整机 7z 重新解出的空 VDI。配 Transfer 重组新空机，不能迁移资料。 |
-| `Source.zip` | 本地工作分支的 Git 快照，先读 `START-HERE.md`。不含预编译系统运行库、Oracle 软件、用户盘或个人参数。 |
-| `ThirdPartySources.7z` | 对应的 109 组 Debian 完整源档、上游的 Mesa 源码、lwIP 及组件表，另附历史索引。见 [第三方说明](../third-party/README.md)。 |
+| `Source.zip` | 本版发布提交的 Git 快照，先读 `START-HERE.md`。不含预编译系统运行库、Oracle 软件、用户盘或个人参数。 |
+| `ThirdPartySources.tar` | 对应的 109 组 Debian 源档、上游的 Mesa 源码、lwIP 及组件表，不含维护用历史索引。见 [第三方说明](../third-party/README.md)。 |
 | `QuickStart.html` | 离线中文上手页，含实际客体画面和本机校验。 |
-| `Evidence.7z` | 脱敏的实验记录与实帧。未附用户工作机或第三方网页源文件。 |
+| `Guide.pdf` | 与上手页配套的中文图解，含可打印的个人核对单。 |
 | `Commits.bundle` | 基于 `90aca83` 的 Git 增量，用有祖先的克隆导入。无发行标签，不能替代机器。 |
 
 ## 校验干净盘
 
-可信独立目录里，先比对外部的 `SHA256SUMS`。摘要用于查异，**不是签名**。以下在本版源码根目录执行，`C` 指另行解压的本版完整 VM 包，首次登记前：
+先核对发行附件 `SHA256SUMS`，在可信独立目录内按需比对已下载文件。不要和 VM 内层两件套的同名清单混用。摘要用于查异，**不是签名**。以下在本版源码根目录执行，`C` 指另行解压的本版完整 VM 包，首次登记前：
 
 ```bash
 set -euo pipefail
@@ -61,9 +61,11 @@ python3 tools/carry.py /lab/Aster-dev2/Aster.vdi "$O/Aster-0.10.0-From-dev2.xz" 
 cmp "$C/Aster.vdi" "$O/rebuilt/Aster.vdi"
 cmp "$C/Aster.vbox" "$O/rebuilt/Aster.vbox"
 # 另有受信的完整对应源档时才做：
-python3 tools/package.py depot /lab/Upstream/sources /lab/Upstream/indexes "$O"
+python3 tools/package.py sources /lab/Upstream/sources "$O"
 ```
 
-用可信解压器把包完整展开到新目录，`python3 tests/handbook.py /lab/review/Aster-0.10.0 /lab/review/Transfer /lab/test` 复查上手和冷读。另用本版 `pair.py`、`pair_guard.py`、`pair_changes.py`、`choosers.py`、`form.py`、`reflow.py` 和 `previous.py`。所有界面测试录屏、读取关机磁盘并在新目录操作，只用指定合成盘。不要给这些测试传真实工作盘。
+用可信解压器把包完整展开到新目录，`python3 tests/handbook.py /lab/review/Aster-0.10.0 /lab/review/Transfer /lab/test` 复查上手和冷读。另用本版 `pair.py`、`pair_guard.py`、`pair_changes.py`、`choosers.py`、`form.py`、`reflow.py` 和 `previous.py`。界面用例抓帧、读取停机磁盘并在新目录操作，只用指定合成盘。不要给这些测试传真实工作盘。
 
-**没有发布指令。** 保留旧版发布入口不动。公开前另确认仓库、分支、版本、附件、SHA-256、第三方许可/对应源码和普通 Windows 主机验收结果。旧版第三方组件未更换；索引与许可文件不是完整对应源归档。此处不把旧预览当作本版验收，不将试验日志、个人磁盘或 SDK 推进仓库。
+## 范围
+
+[本版验收](TESTS.md) 与 [Aster Workshop](https://github.com/SFGFDSD/Aster-Workshop) 按平台区分实测与复测步骤。不把旧预览、IEM 软件执行或 QEMU 录音当成 Windows 硬件虚拟化或扬声器的验收。不要把个人盘、快照、剪贴板、浏览记录、未审查的日志或第三方网页提交到仓库。开发回归仍在本工程 `tests/`；使用历史资料时核对版本和提交。

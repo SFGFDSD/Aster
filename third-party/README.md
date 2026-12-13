@@ -6,23 +6,30 @@
 
 ## 对应源档与复核
 
-**不要用下载网址代替对应源包。** 本批另制了 `Aster-0.10.0-ThirdPartySources.7z`，624,544,442 B，SHA-256 `0ec05f4745174716c4e20c67c1199a6af70cf657d50c56c59483d94b8c10c959`。完整解压后的 `Upstream/sources/` 是 **368 个文件、612,008,734 B**，包含 109 套固定版本的 Debian `.dsc` 及索引所列的每个构成文件（上游代码、发行版补丁、签名等），以及独立的 `mesa_22.3.6.orig.tar.gz`。该归档不在虚拟机内；受工作区大小限制，不能用本页或索引文件替代归档。另带与本项目 Source 相同的 lwIP 源码、授权文本和组件表。不要将应用源码和发布附件推入同一 Git 历史。只试用虚拟机不必另行解压此包。
+**[Aster-0.10.0-ThirdPartySources.tar](https://github.com/SFGFDSD/Aster/releases/download/v0.10.0/Aster-0.10.0-ThirdPartySources.tar)** · 613,836,800 B · SHA-256 `131f495acb05557c9c37befeed31ef5633d4db0eac3f50f5048dd0291687d86e`。请连同[本版工程与构建脚本](https://github.com/SFGFDSD/Aster/tree/v0.10.0)保存。只试用虚拟机不必另行解压此包。
 
-- `archive.tsv` 钉住这 368 项的源名称、版本、长度、文件名、SHA-256 和取得时的来源。不同包可以来自同一套源码。**Mesa 有两种**：软件渲染器从 22.3.6 构建，Debian 库另有自己的 `mesa` 版本。不要互相替换。
-- `Upstream/indexes/` 和 `indexes.tsv`：保留这次实际使用的 trixie（2026-11-21 UTC）和 trixie-security（2026-12-12 UTC）`InRelease`、`main/source/Sources.xz`。它们是**历史档案**，不宜当实时软件更新源。以后安全索引可能过期，不能因此关闭主机的软件更新校验。请独立取得可信的历史发行版密钥环。
-- 文件可直接离线查阅。若需替换动态库或重新链接，参照配套 Source 的 `docs/BUILD.md`，结合 `tools/runtime.py`、`tools/build.sh`、`packages.tsv` 和各自的 `debian/rules`。不要在个人系统以特权身份执行第三方构建脚本。未逐包独立重编，没有为所有二进制证明构建可复现。
+`Upstream/sources/` 内是 **368 个文件、612,008,734 B**，包含 109 组固定版本的 Debian `.dsc` 及索引所列各组成文件（上游代码、发行版补丁、签名等），以及独立的 `mesa_22.3.6.orig.tar.gz`。根目录另带同版 lwIP 源码、授权文本、通知和组件表。保留每份源档里的许可与版权。`archive.tsv` 对照源名称、版本、长度、文件名、SHA-256 和取得时的来源。不同二进制包可以来自同一套源码。**Mesa 有两种**：软件渲染器从 22.3.6 构建，Debian 库另有自己的 `mesa` 版本。
 
-在可信的 Source 根目录中（另需 `sqv`、`debian-archive-keyring` 才能运行 `signed`）：
+在可信、完整的同版源码根目录，另解压 TAR 到新目录，替换以下示例路径。请勿在个人系统中以特权身份运行外来构建脚本。
 
 ```sh
-python3 tools/provenance.py --disk /path/to/clean/Aster.vdi --plan /new/path/sources.tsv
-python3 tools/depot.py check /path/to/Upstream/sources
-python3 tools/depot.py signed /path/to/Upstream/sources /path/to/Upstream/indexes
-(cd /path/to/Upstream && sha256sum -c SHA256SUMS)
+(cd /lab/Upstream && sha256sum -c SHA256SUMS)
+python3 tools/provenance.py --disk /lab/clean/Aster.vdi --plan /lab/new/sources.tsv
+python3 tools/provenance.py --audit /lab/Upstream/sources
+python3 tools/depot.py check /lab/Upstream/sources
+# 可选：重新打包。输出目录应已存在、文件不能存在。
+python3 tools/package.py sources /lab/Upstream/sources /lab/new
 ```
 
-第一条核对 `docs/CONTENTS.tsv` 的 272 个非目录文件、143 个组件与 110 个去重的源版本（另有捆绑的 lwIP），给出获取清单。`provenance.py --audit DIR` 独立检查 `.dsc` 里的 SHA-256 和长度；`depot.py check` 再比对本批锁定的**每个文件**，包括 `.dsc` 本身。`signed` 另经本机 `sqv` 核验两份 Debian InRelease 签名，对照 Sources 索引和 367 份归档的路径、大小与哈希。独立的 softpipe 归档按项目 SHA-256 校验，不属于这两份索引的签名范围；捆绑的 lwIP 由构建脚本另查。签名链本身不是对每个上传人的单独验签。
+- `provenance.py` 对照 `docs/CONTENTS.tsv` 的 272 个文件、143 个组件与 110 个去重的源版本。`--audit` 独立检查 `.dsc` 里的 SHA-256 和长度；`depot.py check` 再对照**每个文件**，包括 `.dsc` 本身。上面的 `sources` 模式只收锁定条目，写后再次逐份读回。重打包比对过相同 TAR 字节。压缩包中不含工作盘、构建机或签名私钥。
+- `indexes.tsv` 仅记录核对时使用的 trixie 与 trixie-security 两套历史 `InRelease`、`main/source/Sources.xz` 摘要。实测 `sqv` 签名链覆盖 367 件 Debian 组成文件，并非单独认证每个上传人。独立的 softpipe 归档按工程 SHA-256 核对；lwIP 由构建脚本另查。TAR **不含**这四份历史索引；若另持有相同历史索引、可信 Debian 密钥环及 `sqv`，可加做 `python3 tools/depot.py signed /lab/Upstream/sources /lab/Upstream/indexes`。`package.py depot` 是维护用的含索引 `.7z`，不是发布的 TAR。历史档案不能当作实时更新源。
+- 如只有工程，允许联网时可显式执行 `python3 tools/depot.py fetch NEW_DIR --download` 取锁定版本，约 612 MB。镜像迁移、重定向或校验不符时会停报缺项。按 `packages.tsv` 的 Snapshot 索引找同名同哈希原件，不要改用新版冒充原件。下载地址与索引都不能替代完整对应源包。
 
-如只剩 Source，可在允许联网时显式执行 `python3 tools/depot.py fetch NEW_DIR --download` 取锁定版本（约 612 MB，**非安装步骤**）。镜像迁移、重定向或任何校验不符时会停报缺项；不可拿新版替代，按 `packages.tsv` 的 Snapshot 索引另取同名同哈希原件，再查 `depot.py check`。该命令不恢复历史签名索引；优先保存完整的 `ThirdPartySources.7z`。
+## 许可、替换与再分发
 
-**分发检查仍有未结项。** 实物归档和校验不是法律意见。此批仅交私下开发预览；公开托管前还须复核二进制与源档、各组件许可条款、动态重链接、字库、编解码和当地专利事项、源码可用期限与托管方式，且由权利人确定 Aster 原创部分的授权。请让源码与相应二进制在同一位置可取得。此文不替作者选择新的开源许可证。
+完整通知在整机 `ThirdParty.txt` 和工程 `NOTICES.txt.xz`，含 143 个组件的分组版权通知、26 份通用许可文本及 lwIP 说明。对应源档中的每个组件及其不同文件保留各自条款；这里的简述不替代全文。若需替换动态库或重新链接，参见本版工程 `docs/BUILD.md`、`tools/runtime.py`、`tools/build.sh`、`packages.tsv` 和各自的 `debian/rules`。0.8 复用路线不是对每个二进制包独立复编的证明。
+
+- `libfaad2` 是 GPL 组件，随附 FAAD2 对应源及 Debian 包含的条款。**Code from FAAD2 is copyright (c) Nero AG, www.nero.com**。不要把动态装载理解为对第三方许可义务的豁免。
+- `libopenh264-8` 来自 Debian，不是另行下载的 Cisco 专用二进制。本项目不声称由此获得 AVC/H.264、AAC 或其他专利授权。
+- 字体包含 DejaVu 与文泉驿正黑。注意各自的名称、修改、再分发要求及字体嵌入例外。网页示例中的作品和系统自带短片不要与第三方网站内容混淆。
+- 这不是给整套工程另加一张统一的开源许可证。公开源码不自动授予对原创部分的任意再许可权，也不取消各组件已有的权利。若再分发，请使对应源码、构建脚本、声明和条款与二进制一同可得，保留所需期限；按所在地和具体用途复核组合分发及编解码专利要求。库存及哈希核对不构成法律意见。

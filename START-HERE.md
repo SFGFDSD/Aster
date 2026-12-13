@@ -1,6 +1,6 @@
 # Aster 0.10.0 · 折芒
 
-**这份工程从已发布的 0.9.0-dev.2 继续。** 根目录的 `README.md` 是旧版公开入口，保留原样，不是 0.10.0 的下载页。当前只交付本地构建和提交，未改动远端、打发行标签或指定 Latest。
+**从已发布的 0.9.0-dev.2 继续。** [本版首页与实测图片](README.md) · [v0.10.0 下载](https://github.com/SFGFDSD/Aster/releases/tag/v0.10.0) · [图解与离线实验](https://github.com/SFGFDSD/Aster-Workshop)。不要用旧机器的虚拟硬盘覆盖新机。
 
 - 开机用 `Aster-0.10.0-VirtualBox.7z`，不是源码压缩包。备份旧机，完整解到新目录，添加 `Aster-0.10.0/Aster.vbox`。见 [START.txt](docs/START.txt)。
 - [拖窗与全屏、移出鼠标、双向中文、两图回执](docs/FOLD.md) · [VirtualBox 核对表](docs/VBOX.md) · [桌面指南](docs/GUIDE.md)。

@@ -6,6 +6,7 @@ Transfer mode uses Pillow to generate a known, non-private test project.
 """
 
 from pathlib import Path
+import hashlib, io, tarfile
 import argparse, csv, json, lzma, os, shutil, struct, subprocess, sys, tempfile, time, zipfile
 from check_exchange import STAMP, SAMPLE, sample
 from prism import check
@@ -211,6 +212,48 @@ def source_archive(inputs, indexes, tmp, out):
     subprocess.run([exe, "t", out], cwd=tmp, check=True)
 
 
+def distribution_sources(inputs, out):
+    """Only the individually locked sources and their companion files.
+    No working disks, repository history or expired package indexes.
+    """
+    from depot import lock, verify
+
+    verify(inputs)
+    rows = lock()
+    files = {"sources/" + n: inputs / n for n in rows}
+    extra = (
+        "archive.tsv", "packages.tsv", "files.tsv", "lwIP-COPYING.txt",
+        "lwip_2.2.1+dfsg1.orig.tar.xz", "NOTICES.txt.xz", "SOURCES.txt",
+    )
+    for n in extra:
+        files["README.txt" if n == "SOURCES.txt" else n] = R / "third-party" / n
+    sums = {}
+    for n, p in files.items():
+        check(p.is_file() and not p.is_symlink(), "not a regular file: " + n)
+        sums[n] = rows[p.name]["sha256"] if n.startswith("sources/") else filehash(p)
+    manifest = "".join(f"{sums[n]}  {n}\n" for n in sorted(sums)).encode()
+    sums["SHA256SUMS"] = hashlib.sha256(manifest).hexdigest()
+    with tarfile.open(out, "x:", format=tarfile.PAX_FORMAT) as t:
+        for n in sorted(sums):
+            i = tarfile.TarInfo("Upstream/" + n)
+            i.mtime = BASE_TIME
+            i.mode = 0o644
+            if n == "SHA256SUMS":
+                i.size = len(manifest)
+                t.addfile(i, io.BytesIO(manifest))
+            else:
+                i.size = files[n].stat().st_size
+                with files[n].open("rb") as src:
+                    t.addfile(i, src)
+    with tarfile.open(out, "r:") as t:
+        check(t.getnames() == ["Upstream/" + n for n in sorted(sums)], "wrong source members")
+        for i in t:
+            n = i.name.removeprefix("Upstream/")
+            check(i.isfile(), "not a file: " + n)
+            with t.extractfile(i) as src:
+                check(hashlib.file_digest(src, "sha256").hexdigest() == sums[n], "changed: " + n)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="mode", required=True)
@@ -218,6 +261,9 @@ def main():
     a.add_argument("clean", type=Path)
     a.add_argument("output_dir", type=Path)
     sub.add_parser("transfer").add_argument("output_dir", type=Path)
+    c = sub.add_parser("sources")
+    c.add_argument("inputs", type=Path)
+    c.add_argument("output_dir", type=Path)
     b = sub.add_parser("depot")
     b.add_argument("inputs", type=Path)
     b.add_argument("indexes", type=Path)
@@ -227,7 +273,10 @@ def main():
     check(d.is_dir(), "choose an existing output directory")
     n = (
         NAME
-        + {"vm": "VirtualBox.7z", "depot": "ThirdPartySources.7z", "transfer": "Transfer.zip"}[a.mode]
+        + {
+            "vm": "VirtualBox.7z", "depot": "ThirdPartySources.7z",
+            "sources": "ThirdPartySources.tar", "transfer": "Transfer.zip",
+        }[a.mode]
     )
     out = d / n
     check(not out.exists() and not out.is_symlink(), "refusing existing output")
@@ -236,6 +285,8 @@ def main():
         partial = tmp / n
         if a.mode == "vm":
             vm(a.clean, tmp, partial)
+        elif a.mode == "sources":
+            distribution_sources(a.inputs, partial)
         elif a.mode == "depot":
             source_archive(a.inputs, a.indexes, tmp, partial)
         else:
@@ -248,5 +299,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, subprocess.CalledProcessError, zipfile.BadZipFile) as err:
+    except (ValueError, OSError, subprocess.CalledProcessError, zipfile.BadZipFile, tarfile.TarError) as err:
         sys.exit("Stopped: " + str(err))

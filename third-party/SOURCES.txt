@@ -1,0 +1,21 @@
+Aster 0.10.0 · 对应源码归档 / Corresponding sources
+
+这里只是配套依赖，不是可开机虚拟机。试机请找 Aster-0.10.0-VirtualBox.7z。
+请同时保留同版 Aster 源码： https://github.com/SFGFDSD/Aster 。
+
+sources/ 内每一项都按 archive.tsv 记录了名称、版本、字节数、来源和 SHA-256。
+109 组 Debian 源包含各自 .dsc 及组成文件，另有 Mesa softpipe 原件；
+共 368 件。lwIP 源码、许可和通知单列在本目录。各组件保留原许可与版权，
+可按相应条款研究、修改和重新链接。NOTICES.txt.xz 解压为整机内的 ThirdParty.txt。
+本 TAR 不含开发时用的历史索引、工作磁盘或 VirtualBox。请勿在宿主以特权执行外来构建。
+
+(1) 在展开后的 Upstream 中执行 sha256sum -c SHA256SUMS 。
+(2) 在 Aster 源码根目录执行：
+    python3 tools/depot.py check /path/to/Upstream/sources
+    python3 tools/provenance.py --audit /path/to/Upstream/sources
+    构建工具、核对和替换方法见 docs/BUILD.md、tools/build.sh 及 third-party/README.md。
+
+The archive contains the pinned source parts, including Debian packaging where applicable,
+separate Mesa software-renderer sources and bundled lwIP. It is not a boot image or an
+update service. See the companion Aster source tree for build scripts, notices, component
+mapping and relinking instructions. Each component retains its own terms.
