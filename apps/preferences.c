@@ -235,6 +235,8 @@ void init_settings(void) {
     syscall(AS_POINTER, cfg.speed);
 }
 void settings(int n) {
+    if (n == 10)
+        addon_home();
     if (n != 0 && pg == 0)
         look_abort();
     show(STATUS);
@@ -649,6 +651,7 @@ void settings_mouse(int a, int k) {
         case S_ADDON:
         case S_UA_OK:
         case S_ADDON_RESET:
+        case S_ADDON_REMOVE:
         case S_ADDON_FORGET: addon_act(a, k); return;
         case S_DBL: cfg.note_all = k; break;
         case S_LOOK:
@@ -662,6 +665,8 @@ void settings_mouse(int a, int k) {
                 vault_open(NULL);
                 return;
             }
+            if (k == 10)
+                addon_home();
             pg = k;
             siteoff = 0;
             pick_editor(NULL);
@@ -806,7 +811,7 @@ void settings_mouse(int a, int k) {
         case S_DELAPP: site_action(SITE_DEL, k); return;
         case S_RESET:
             ask(STATUS, S_RESETOK, 0, "恢复系统默认偏好？",
-                "将还原各项偏好并关闭文字共享，不删除文件和收藏。", "还原偏好");
+                "还原系统与网页增强，清除 UA 和增强例外，关闭文字共享。保留文件与收藏。", "还原偏好");
             return;
         case S_VOLUMEINFO: {
             char s[256];
@@ -840,6 +845,8 @@ void settings_mouse(int a, int k) {
             Config v = defaults;
             int g = a == S_RESETOK ? -1 : k;
             if (g < 0) {
+                if (!addon_reset())
+                    return;
                 look_abort();
                 cfg = v;
                 host_disconnect();

@@ -4,6 +4,7 @@
 No extension code, remote scriptlets, CSS declarations or HTML edits. The two
 outputs are independent so exceptions never unblock the other rule category.
 """
+
 import collections
 import hashlib
 import json
@@ -19,9 +20,15 @@ LISTS = {
 }
 # All blocking is limited to subresources. Never block top-level visits.
 TYPES = {
-    "image": "image", "script": "script", "stylesheet": "style-sheet", "font": "font",
-    "media": "media", "subdocument": "child-document", "xmlhttprequest": "fetch",
-    "websocket": "websocket", "ping": "ping",
+    "image": "image",
+    "script": "script",
+    "stylesheet": "style-sheet",
+    "font": "font",
+    "media": "media",
+    "subdocument": "child-document",
+    "xmlhttprequest": "fetch",
+    "websocket": "websocket",
+    "ping": "ping",
 }
 HOST = re.compile(r"(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z0-9][a-z0-9-]{0,62}")
 COSMETIC = re.compile(r"#@?[?$%]*#")
@@ -137,10 +144,45 @@ def skip_disabled(s):
 def css(selector):
     # Only simple, bounded class, id or attribute selectors. Nothing that can
     # fetch, match arbitrary text, execute a script or style the whole page.
-    return bool(len(selector) <= 125 and re.fullmatch(
-        r'''(?:[a-zA-Z][a-zA-Z\d-]*)?(?:(?:[.#][A-Za-z_][\w-]*)|(?:\[[a-zA-Z][\w-]*(?:[*^$]?=["'][a-zA-Z0-9_./: ?&=-]+["'])?\]))+''',
-        selector, re.ASCII) and selector not in (".ad", "#ad", "[id]", "[class]")
-        and not re.fullmatch(r"\[[^=]*\]", selector))
+    return bool(
+        len(selector) <= 125
+        and re.fullmatch(
+            r"""(?:[a-zA-Z][a-zA-Z\d-]*)?(?:(?:[.#][A-Za-z_][\w-]*)|(?:\[[a-zA-Z][\w-]*(?:[*^$]?=["'][a-zA-Z0-9_./: ?&=-]+["'])?\]))+""",
+            selector,
+            re.ASCII,
+        )
+        and selector not in (".ad", "#ad", "[id]", "[class]")
+        and not re.fullmatch(r"\[[^=]*\]", selector)
+    )
+
+
+def hiding_index(general, local, no_general, no_css):
+    """Host-keyed, reversible *top-frame* styles, not request-time CSS.
+
+    WebKit may already have attached a cosmetic list when the UI receives
+    the main response. That can carry the previous site's choice through an
+    in-page navigation. Keep block actions native, but select the very same
+    bounded CSS subset on the committed main origin, independently of frames.
+    """
+    output = []
+
+    def put(code, domains, value=""):
+        hosts = sorted(d.removeprefix("*") for d in domains)
+        if any(not HOST.fullmatch(h) for h in hosts):
+            raise ValueError("invalid cosmetic scope")
+        if value and not css(value):
+            raise ValueError("unsafe cosmetic selector")
+        output.append(code + ",".join(hosts) + "\t" + value + "\n")
+
+    for d in sorted(no_css):
+        put("!", [d])
+    for d in sorted(no_general):
+        put("?", [d])
+    for rule in general:
+        put("-", rule["trigger"].get("unless-domain", []), rule["action"]["selector"])
+    for rule in local:
+        put("+", rule["trigger"]["if-domain"], rule["action"]["selector"])
+    return "".join(output).encode("ascii")
 
 
 def build(folder):
@@ -183,8 +225,9 @@ def build(folder):
                 count["css_skipped"] += 1
                 continue
             limited = scope(pos, neg | deny)
-            (local if pos else general).append(action({"url-filter": ".*", **limited},
-                                                     "css-display-none", selector=selector))
+            (local if pos else general).append(
+                action({"url-filter": ".*", **limited}, "css-display-none", selector=selector)
+            )
             count["css"] += 1
             continue
         match = re.fullmatch(r"@@\|\|([\w.-]+)\^\$(generichide|elemhide|document|genericblock)", s)
@@ -207,18 +250,39 @@ def build(folder):
         else:
             count["block"] += 1
             blocks.extend(rules)
+
     def exempt(domains):
-        return [action({"url-filter": ".*", "if-domain": sorted(domains)}, "ignore-previous-rules")] if domains else []
-    requests = blocks + permits + exempt(bypass) + [
-        action({"url-filter": ".*", "resource-type": ["top-document"]}, "ignore-previous-rules")]
+        return (
+            [action({"url-filter": ".*", "if-domain": sorted(domains)}, "ignore-previous-rules")]
+            if domains
+            else []
+        )
+
+    requests = (
+        blocks
+        + permits
+        + exempt(bypass)
+        + [action({"url-filter": ".*", "resource-type": ["top-document"]}, "ignore-previous-rules")]
+    )
     hiding = general + exempt(no_general) + local + exempt(no_css)
     folder.mkdir(exist_ok=True)
     for name, rules in [("network", requests), ("cosmetic", hiding)]:
         data = json.dumps(rules, separators=(",", ":"), ensure_ascii=True).encode()
         (folder / (name + ".json")).write_bytes(data)
         print(name, len(rules), len(data), hashlib.sha256(data).hexdigest())
-    report = dict(global_css=len(general), scoped_css=len(local), blocks=len(blocks), permits=len(permits),
-                  bypass=len(bypass), css_exempt=len(no_css), generic_exempt=len(no_general), inputs=stat)
+    data = hiding_index(general, local, no_general, no_css)
+    (folder / "hiding.map").write_bytes(data)
+    print("hiding.map", len(data), hashlib.sha256(data).hexdigest())
+    report = dict(
+        global_css=len(general),
+        scoped_css=len(local),
+        blocks=len(blocks),
+        permits=len(permits),
+        bypass=len(bypass),
+        css_exempt=len(no_css),
+        generic_exempt=len(no_general),
+        inputs=stat,
+    )
     (folder / "coverage.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     return report
 

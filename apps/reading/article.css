@@ -1,0 +1,11 @@
+/* Aster Reading 1. No remote resources, scripts, fonts, or site storage. */
+article p, main p, article li, main li, article blockquote {
+    font-size: max(18px, 1rem) !important;
+    line-height: 1.85 !important;
+    letter-spacing: .025em !important;
+    text-align: start !important;
+}
+article p, main p {
+    max-width: 42em !important;
+    margin-block: .85em !important;
+}

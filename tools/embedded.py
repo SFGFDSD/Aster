@@ -1,5 +1,6 @@
 """Pin the original MiSans SC files. Do not subset, rename or export them separately.
 Supply a local official ZIP or opt into fetching explicitly (see BUILD)."""
+
 import hashlib
 import os
 from pathlib import Path
@@ -40,10 +41,16 @@ def install(w, a):
     cache = Path(os.getenv("ASTER_INPUTS", w / "inputs"))
     cache.mkdir(exist_ok=True)
     tools = Path(__file__).resolve().parent
-    license_file = verified(cache / "MiSans-License.pdf", XIAOMI + quote("MiSans字体知识产权许可协议.pdf"),
-                            "4a93a27cd2bd81b3b5ecfd0a853144a876fa26938a93a68443c67d74172fcb86")
-    source = verified(cache / "MiSans.zip", XIAOMI + "MiSans.zip",
-                      "b6aa1fc827035922612df8edf36e5609bca1c5441e25cd57572204569b7b81d9")
+    license_file = verified(
+        cache / "MiSans-License.pdf",
+        XIAOMI + quote("MiSans字体知识产权许可协议.pdf"),
+        "4a93a27cd2bd81b3b5ecfd0a853144a876fa26938a93a68443c67d74172fcb86",
+    )
+    source = verified(
+        cache / "MiSans.zip",
+        XIAOMI + "MiSans.zip",
+        "b6aa1fc827035922612df8edf36e5609bca1c5441e25cd57572204569b7b81d9",
+    )
     shutil.copyfile(license_file, a / "fonts/MiSans-License.pdf")
     with ZipFile(source) as z:
         for name, sha in FONTS.items():
@@ -67,14 +74,20 @@ Do not redistribute the fonts separately or adapt their components.
 def browser(w, a, cache):
     folder = a / "browse"
     folder.mkdir(exist_ok=True)
-    upstream = verified(cache / "darkreader-4.9.135.tgz",
-                        "https://registry.npmjs.org/darkreader/-/darkreader-4.9.135.tgz",
-                        "e1448dbb485a7d7f7ce879cb71240c70f195e2c25349b0e8abc1a4108f4ec8e5")
+    upstream = verified(
+        cache / "darkreader-4.9.135.tgz",
+        "https://registry.npmjs.org/darkreader/-/darkreader-4.9.135.tgz",
+        "e1448dbb485a7d7f7ce879cb71240c70f195e2c25349b0e8abc1a4108f4ec8e5",
+    )
     with tarfile.open(upstream, "r:gz") as tar:
         js = tar.extractfile("package/darkreader.js").read()
         mit = tar.extractfile("package/LICENSE").read()
     (folder / "darkreader.js").write_bytes(js)
     (folder / "DarkReader-LICENSE.txt").write_bytes(mit)
+    pack = folder / "reading"
+    pack.mkdir(exist_ok=True)
+    for name in ("manifest.ini", "article.css"):
+        shutil.copyfile(Path(__file__).resolve().parents[1] / "apps/reading" / name, pack / name)
     # Keep the complete filter inputs, licence and reproducible transformation
     # source alongside the separate compiled data, even in a VM-only archive.
     source = folder / "source"
@@ -87,11 +100,16 @@ def browser(w, a, cache):
         tmp = Path(d).resolve()
         content_rules.build(tmp)
         for name in ["network", "cosmetic"]:
-            subprocess.run([w / "compile-rules", tmp, name, tmp / (name + ".json")],
-                           timeout=240, check=True)
-        for name in ["ContentRuleList-network", "ContentRuleList-cosmetic", "coverage.json"]:
+            subprocess.run(
+                [w / "compile-rules", tmp, name, tmp / (name + ".json")], timeout=240, check=True
+            )
+        # WebKit validates both JSON outputs. Only network rules are attached
+        # as a filter; the user sheet is selected from a reversible scope map.
+        for name in ["ContentRuleList-network", "hiding.map", "coverage.json"]:
             shutil.copyfile(tmp / name, folder / name)
-    return ("\nAdGuard Base (optimized), AdGuard Chinese, EasyList and EasyList China.\n"
-            "Derived data only, not the AdGuard app. GPLv3. Sources, notices and licence: "
-            "/system/browse/source/README.txt and COPYING.\n\n"
-            "Dark Reader 4.9.135 - https://darkreader.org/ (npm, API bundle)\n" + mit.decode())
+    return (
+        "\nAdGuard Base (optimized), AdGuard Chinese, EasyList and EasyList China.\n"
+        "Derived data only, not the AdGuard app. GPLv3. Sources, notices and licence: "
+        "/system/browse/source/README.txt and COPYING.\n\n"
+        "Dark Reader 4.9.135 - https://darkreader.org/ (npm, API bundle)\n" + mit.decode()
+    )

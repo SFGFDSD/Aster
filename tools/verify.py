@@ -205,7 +205,9 @@ def inspect(img, clean=False, destination=None, vm=None, system=None):
                     ("DarkReader-LICENSE.txt", "f0a5f835174494f8981b2cbb1a34054d4f887a5c865318650d6a17afe1c7850e"),
                     ("source/COPYING", "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"),
                     ("ContentRuleList-network", "6083d2e35eb3e2f485b83758f1f196a230ba478310d75d5aa84a5009d395ada7"),
-                    ("ContentRuleList-cosmetic", "ddbbdf9029e6765f39e870b4f380f1cbb059949d5f9c3607f2b265fd09d79319"),
+                    ("hiding.map", "b0b01efbcfe4e7c5d8143d5a5ec0223e93a8fd5bcbc58222c490df756ba619b1"),
+                    ("reading/manifest.ini", "44367fd55d5d4eebbc5d0e61af14bc2f65de9dd8e1f7e87a15b732e0cd8360f3"),
+                    ("reading/article.css", "bf809b41e23659eda3b8e30a26cb1956101f1380e3b65b0c43e3aab583f2ebb5"),
                 ):
                     check(hashlib.sha256(read("/system/browse/" + asset, 24 << 20)).hexdigest() == digest, asset)
                 for item in ("content_rules.py", "compile_rules.c", "2_optimized.txt.xz", "224.txt.xz"):

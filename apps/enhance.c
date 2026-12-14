@@ -24,10 +24,11 @@ static Override *temporary[NWINDOW];
 static int broken, started, last_dark = -1;
 static char *reader, *native_ua;
 static const char *allow_web[] = {"https://*/*", "http://*/*", NULL};
-static const char *filter_ids[] = {"network", "cosmetic"};
-static WebKitUserContentFilter *compiled[2];
+static const char *filter_ids[] = {"network"};
+static WebKitUserContentFilter *compiled[1];
 static int outstanding, filter_error;
 static int list_offset = -1;
+static int detail = -1;
 static struct {
     char scope[512];
     int seq, nav;
@@ -49,9 +50,145 @@ static int allowed_ua(const char *p) {
             return 0;
     return 1;
 }
+/* Package content is immutable and pinned to this image. No general purpose
+ * extension loader: input is not provided by a page, profile or URL. */
+static char *asset(const char *name, const char *digest, gsize maximum) {
+    char *data = NULL;
+    gsize n = 0;
+    if (g_file_get_contents(name, &data, &n, NULL) && n && n <= maximum && strlen(data) == n) {
+        char *sum = g_compute_checksum_for_data(G_CHECKSUM_SHA256, (guchar *)data, n);
+        int match = EQ(digest, sum);
+        g_free(sum);
+        if (match)
+            return data;
+    }
+    g_free(data);
+    return NULL;
+}
+static char *article_css;
+static char **article_sites;
+static void read_bundle(void) {
+    char *data = asset(RULE_DIR "/reading/manifest.ini",
+                       "44367fd55d5d4eebbc5d0e61af14bc2f65de9dd8e1f7e87a15b732e0cd8360f3", 1024);
+    if (!data)
+        return;
+    GKeyFile *m = g_key_file_new();
+    if (g_key_file_load_from_data(m, data, -1, G_KEY_FILE_NONE, NULL)) {
+        char *id = g_key_file_get_string(m, "Style", "Id", NULL);
+        char *frame = g_key_file_get_string(m, "Style", "Frame", NULL);
+        char *file = g_key_file_get_string(m, "Style", "Resource", NULL);
+        gsize n = 0;
+        char **match = g_key_file_get_string_list(m, "Style", "Match", &n, NULL);
+        if (!g_strcmp0(id, "org.aster.Reading") && g_key_file_get_integer(m, "Style", "Version", NULL) == 1 &&
+            !g_strcmp0(frame, "top") && !g_strcmp0(file, "article.css") && n == 2 && match &&
+            !g_strcmp0(match[0], allow_web[0]) && !g_strcmp0(match[1], allow_web[1])) {
+            article_css = asset(RULE_DIR "/reading/article.css",
+                                "bf809b41e23659eda3b8e30a26cb1956101f1380e3b65b0c43e3aab583f2ebb5", 4096);
+            if (article_css)
+                article_sites = g_steal_pointer(&match);
+        }
+        g_strfreev(match);
+        g_free(id);
+        g_free(frame);
+        g_free(file);
+    }
+    g_key_file_unref(m);
+    g_free(data);
+}
+/* A CSS decision must be reversible even after a cross-origin main-frame
+ * navigation. A css-display-none list attached at request time is too early:
+ * a location change can carry the previous document's cosmetic declarations
+ * before WebKitGTK reports the main response. Install a separate, removable
+ * USER stylesheet scoped to the top frame. The network filter remains native.
+ * The host generator accepts only bounded, non-executable selectors. */
+static char **hiding;
+static void read_hiding(void) {
+    char *data = asset(RULE_DIR "/hiding.map",
+                       "b0b01efbcfe4e7c5d8143d5a5ec0223e93a8fd5bcbc58222c490df756ba619b1", 1 << 20);
+    if (data) {
+        hiding = g_strsplit(data, "\n", -1);
+        for (char **it = hiding; *it && **it; it++) {
+            char *tab = strchr(*it, '\t');
+            if (!tab || !strchr("?!+-", **it)) {
+                g_clear_pointer(&hiding, g_strfreev);
+                break;
+            }
+            *tab = 0;
+        }
+        g_free(data);
+    }
+    if (!hiding)
+        filter_error = 1;
+}
+static int listed(const char *host, size_t n, const char *domains) {
+    while (*domains) {
+        const char *end = strchr(domains, ',');
+        size_t size = end ? (size_t)(end - domains) : strlen(domains);
+        if (size <= n && (size == n || host[n - size - 1] == '.') && !memcmp(host + n - size, domains, size))
+            return 1;
+        if (!end)
+            break;
+        domains = end + 1;
+    }
+    return 0;
+}
+static GString *hiding_css(const char *host) {
+    size_t n = strlen(host);
+    int general = 1;
+    GString *css = g_string_sized_new(180000);
+    for (char **it = hiding; *it && **it; it++) {
+        char kind = **it;
+        const char *domains = *it + 1;
+        if (!general && kind == '-')
+            continue;
+        int match = listed(host, n, domains);
+        if (kind == '!') {
+            if (match)
+                break; /* all-site exceptions precede all selectors */
+        } else if (kind == '?') {
+            if (match)
+                general = 0;
+        } else if ((kind == '+') == match) {
+            g_string_append(css, domains + strlen(domains) + 1);
+            g_string_append(css, "{display:none!important}\n");
+        }
+    }
+    return css;
+}
+static void style_sync(Tab *t, WebKitUserContentManager *m, const char *uri, int hide) {
+    char origin[512];
+    const char *key = hide && hiding ? origin_of(uri, origin) : NULL;
+    if (!g_strcmp0(key, t->style_origin))
+        return;
+    if (t->hiding_sheet) {
+        webkit_user_content_manager_remove_style_sheet(m, t->hiding_sheet);
+        g_clear_pointer(&t->hiding_sheet, webkit_user_style_sheet_unref);
+    }
+    g_clear_pointer(&t->style_origin, g_free);
+    if (!key)
+        return;
+    GUri *u = g_uri_parse(key, G_URI_FLAGS_SCHEME_NORMALIZE, NULL);
+    if (u && g_uri_get_host(u)) {
+        char *host = g_ascii_strdown(g_uri_get_host(u), -1);
+        if (g_str_has_suffix(host, "."))
+            host[strlen(host) - 1] = 0;
+        GString *css = hiding_css(host);
+        if (css->len) {
+            t->hiding_sheet = webkit_user_style_sheet_new(css->str, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+                                                          WEBKIT_USER_STYLE_LEVEL_USER, allow_web, NULL);
+            webkit_user_content_manager_add_style_sheet(m, t->hiding_sheet);
+        }
+        t->style_origin = g_strdup(key);
+        g_string_free(css, TRUE);
+        g_free(host);
+    }
+    if (u)
+        g_uri_unref(u);
+}
+
 static int good(const Options *p) {
     if (p->version != FORMAT || (unsigned)p->agent > 3 || (unsigned)p->theme > 2 || (unsigned)p->dark > 2 ||
-        (unsigned)p->ads > 2 || (unsigned)p->reading > 1 ||
+        (unsigned)p->ads > 2 || (unsigned)p->reading > 2 ||
         ((p->agent == 3 || *p->custom) && !allowed_ua(p->custom)))
         return 0;
     for (int i = 0; i < SLOTS; i++) {
@@ -99,6 +236,8 @@ static int wants_dark(void) {
 /* Native preference is global to this GTK display. Per-origin choices change
  * only our optional modules; never flip another tab's matchMedia result. */
 static int choice(Tab *t, const char *uri, int module) {
+    if (module == 2 && (!article_css || opt.reading == 2))
+        return 0;
     Override *r = find(t->priv ? temporary[t->owner] : opt.site, uri);
     if (r && r->force[module])
         return r->force[module] < 0 ? 0 : module == 1 ? 2 : 1;
@@ -138,7 +277,7 @@ static void loaded(GObject *store, GAsyncResult *res, gpointer n) {
     }
     g_clear_error(&err);
     if (!--outstanding) {
-        fprintf(stderr, "[web-options] native filters %d/%d\n", !!compiled[0], !!compiled[1]);
+        fprintf(stderr, "[web-options] network=%d hiding=%d\n", !!compiled[0], !!hiding);
         if (started)
             update_all();
     }
@@ -146,6 +285,7 @@ static void loaded(GObject *store, GAsyncResult *res, gpointer n) {
 static void warm(void) {
     if (compiled[0] || outstanding || filter_error)
         return;
+    read_hiding();
     WebKitUserContentFilterStore *store = webkit_user_content_filter_store_new(RULE_DIR);
     outstanding = COUNT(compiled);
     for (int i = 0; i < COUNT(compiled); i++)
@@ -153,7 +293,7 @@ static void warm(void) {
     g_object_unref(store);
 }
 static int have_filters(int mode) {
-    return !mode || (compiled[0] && (mode == 1 || compiled[1]));
+    return !mode || (compiled[0] && (mode == 1 || hiding));
 }
 static gboolean stop_wait(gpointer data) {
     *(int *)data = 1;
@@ -167,6 +307,7 @@ void addon_boot(void) {
         broken = 1;
         opt = defaults;
     }
+    read_bundle();
     WebKitSettings *base = webkit_settings_new();
     native_ua = g_strdup(webkit_settings_get_user_agent(base));
     g_object_unref(base);
@@ -194,7 +335,7 @@ void addon_boot(void) {
     }
     g_free(api);
     /* No delay or compilation on a fresh boot. A profile that already enables
-     * filtering acquires the verified binary pair before its first navigation. */
+     * filtering loads the network list and scope map before its first navigation. */
     int need = opt.ads;
     for (int i = 0; i < SLOTS; i++)
         need |= *opt.site[i].origin && opt.site[i].force[1] > 0;
@@ -238,15 +379,12 @@ void addon_sync(Tab *t, const char *uri, int live) {
         warm();
         mode = compiled[0] ? 1 : 0;
     }
-    if (mode != t->content_mode) {
-        for (int i = 0; i < COUNT(compiled); i++) {
-            if (i < mode && i >= t->content_mode)
-                webkit_user_content_manager_add_filter(m, compiled[i]);
-            if (i >= mode && i < t->content_mode)
-                webkit_user_content_manager_remove_filter_by_id(m, filter_ids[i]);
-        }
-        t->content_mode = mode;
-    }
+    if (mode && !t->content_mode)
+        webkit_user_content_manager_add_filter(m, compiled[0]);
+    if (!mode && t->content_mode)
+        webkit_user_content_manager_remove_filter_by_id(m, filter_ids[0]);
+    t->content_mode = mode;
+    style_sync(t, m, uri, mode == 2);
     int use = web && reader && choice(t, uri, 0);
     if (use != !!t->reading_script) {
         if (use) {
@@ -267,13 +405,9 @@ void addon_sync(Tab *t, const char *uri, int live) {
     }
     if (web && choice(t, uri, 2)) {
         if (!t->reading_sheet) {
-            const char *css =
-                "article p,main p,article li,main li,article blockquote {"
-                "font-size: max(18px,1rem) !important; line-height:1.85 !important;"
-                "letter-spacing:.025em !important; text-align:start !important;}"
-                "article p, main p {max-width:42em !important; margin-block:0.85em !important;}";
-            t->reading_sheet = webkit_user_style_sheet_new(css, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
-                                                           WEBKIT_USER_STYLE_LEVEL_USER, allow_web, NULL);
+            t->reading_sheet = webkit_user_style_sheet_new(article_css, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+                                                           WEBKIT_USER_STYLE_LEVEL_USER,
+                                                           (const gchar *const *)article_sites, NULL);
             webkit_user_content_manager_add_style_sheet(m, t->reading_sheet);
         }
     } else if (t->reading_sheet) {
@@ -285,6 +419,8 @@ void addon_sync(Tab *t, const char *uri, int live) {
                 t->identity, !!t->reading_script, t->content_mode, !!t->reading_sheet);
 }
 void addon_release(Tab *t) {
+    g_clear_pointer(&t->hiding_sheet, webkit_user_style_sheet_unref);
+    g_clear_pointer(&t->style_origin, g_free);
     g_clear_pointer(&t->video_sheet, webkit_user_style_sheet_unref);
     g_clear_pointer(&t->reading_sheet, webkit_user_style_sheet_unref);
     g_clear_pointer(&t->reading_script, webkit_user_script_unref);
@@ -308,15 +444,16 @@ void addon_menu(Tab *t) {
         warm();
         entry(W_ADDON, 0, choice(t, t->uri, 0) ? "本站暂停 Dark Reader" : "本站开启 Dark Reader");
         entry(W_ADDON, 1, choice(t, t->uri, 1) ? "本站暂停广告过滤" : "本站开启广告过滤");
-        entry(W_ADDON, 2, choice(t, t->uri, 2) ? "本站暂停阅读排版" : "本站开启阅读排版");
+        if (article_css && opt.reading != 2)
+            entry(W_ADDON, 2, choice(t, t->uri, 2) ? "本站暂停阅读排版" : "本站开启阅读排版");
         if (find(t->priv ? temporary[t->owner] : opt.site, t->uri))
             entry(W_ADDON, 3, "本站恢复全局设置");
     }
     entry(S_CHECK, 10, "网页增强与 UA…");
 }
 void addon_choose(Tab *t, int module) {
-    if ((unsigned)module > 3 || !eligible(t) || target.seq != t->seq || target.nav != t->nav ||
-        !same_origin(t->uri, target.scope)) {
+    if ((unsigned)module > 3 || (module == 2 && (opt.reading == 2 || !article_css)) || !eligible(t) ||
+        target.seq != t->seq || target.nav != t->nav || !same_origin(t->uri, target.scope)) {
         toast("页面已变化 · 请重新选择");
         return;
     }
@@ -432,8 +569,68 @@ static void saved_sites(int x, int y, int w, int height) {
             button(S_ADDON, 54, "下一页", x + w - 94, y + height - 43, 91, 32, 0);
     }
 }
+/* An installed style bundle is the only removable item. Removing the binding
+ * must not delete other module exceptions, including temporary private ones. */
+static void forget_reading(Override *table) {
+    if (!table)
+        return;
+    for (int j = 0; j < SLOTS; j++) {
+        Override *r = table + j;
+        r->force[2] = 0;
+        if (!r->force[0] && !r->force[1])
+            memset(r, 0, sizeof *r);
+    }
+}
+static void details(int x, int y, int w, int height) {
+    static const char *title[] = {"Dark Reader", "广告过滤", "阅读排版"};
+    static const char *lines[][8] = {
+        {"Dark Reader  4.9.135  ·  npm  /  MIT", "网页配色决定网站收到的深浅偏好。",
+         "「随深色」仅在网页偏好为深色时运行。", "「常开」也为写死白底的网页动态配色。",
+         "作用范围：浏览器的 HTTP(S) 顶层 HTML。", "跨域读取受 CORS 限制，不带凭据。",
+         "不使用扩展后台或云同步。", "显示异常？点网址左侧图标暂停本站暗色。"},
+        {"AdGuard 基础精简版 + 中文版  ·  GPLv3", "含 EasyList 和 EasyList China 的可转换规则。",
+         "「拦请求」用 WebKit 过滤页面内的资源。", "「含隐藏」再用顶层样式隐藏部分广告位。",
+         "不拦主页面，不执行规则里的外部脚本。", "不含高级语法，不等同于完整 AdGuard。",
+         "规则随系统提供，不在后台更新。", "页面不完整？暂停本站过滤，保存输入再按 F5。"},
+        {"Aster Reading  1  ·  本机样式包", "只改变正文段落、列表和引用的排版。",
+         "不替换网站字体，不改变图片和视频尺寸。", "作用范围：浏览器的 HTTP(S) 顶层页面。",
+         "不运行脚本，不读取文件或网站资料。", "移除会清除此项的站点例外。",
+         "内置原件保留在系统卷，随时可以装回。", "位置：/system/browse/reading"}};
+    button(S_ADDON, 63, "返回增强", x + w - 102, y - 47, 102, 33, 0);
+    int d = detail;
+    int ready = d == 0 ? !!reader : d == 1 ? have_filters(opt.ads == 1 ? 1 : 2) : !!article_css;
+    int selected = d == 0 ? opt.dark : d == 1 ? opt.ads : opt.reading == 1;
+    const char *description = (!ready                       ? "不可用"
+                               : d == 2 && opt.reading == 2 ? "已移除"
+                               : !selected                  ? "全局关闭"
+                               : d == 0                     ? (selected == 1 ? "随深色" : "常开")
+                               : d == 1                     ? (selected == 1 ? "拦请求" : "含隐藏")
+                                                            : "已启用");
+    int step = MIN(41, (height - 147) / 8);
+    rect(x, y + 14, w, 80 + step * 8, 15, PANEL, 1);
+    module_badge(x + 18, y + 39, d, ready && selected);
+    label(title[d], x + 68, y + 57, w - 178, 18, 1, INK, -1);
+    label(description, x + w - 115, y + 57, 92, 13, 1, ready ? ACCENT : DANGER, 1);
+    rect(x + 19, y + 90, w - 38, 1, 0, LINE, .8);
+    for (int i = 0; i < 8; i++)
+        label(lines[d][i], x + 22, y + 92 + (i + .5) * step, w - 44, 13, !i,
+              !i      ? ACCENT
+              : i < 4 ? INK
+                      : DIM,
+              -1);
+    if (d == 2 && ready)
+        button(S_ADDON, opt.reading == 2 ? 65 : 64, opt.reading == 2 ? "重新安装" : "移除排版…", x + w - 126,
+               y + height - 43, 126, 34, 0);
+    else if (d == 1)
+        label("基础 2.5.11.60   /   中文 2.1.71.36", x + 3, y + height - 24, w - 6, 13, 0, DIM, -1);
+}
+
 void addon_paint(int x, int y, int w, int height) {
     warm();
+    if (detail >= 0) {
+        details(x, y, w, height);
+        return;
+    }
     if (list_offset >= 0) {
         saved_sites(x, y, w, height);
         return;
@@ -463,8 +660,10 @@ void addon_paint(int x, int y, int w, int height) {
                           outstanding    ? "正在载入规则…"
                           : filter_error ? "内置规则不可用"
                                          : "AdGuard 基础 + 中文",
-                          "正文行距  ·  Aster"};
-    int values[] = {opt.dark, opt.ads, opt.reading};
+                          !article_css       ? "样式包未通过校验"
+                          : opt.reading == 2 ? "样式包已移除"
+                                             : "正文行距  ·  Aster"};
+    int values[] = {opt.dark, opt.ads, opt.reading == 1};
     for (int i = 0; i < 3; i++) {
         int mid = top + step * i + (step - 7) / 2;
         int controls = i == 2 ? MIN(170, (w - 180) * 2 / 3) : MIN(264, w - 191);
@@ -472,8 +671,25 @@ void addon_paint(int x, int y, int w, int height) {
         rect(x, top + step * i, w, step - 7, 12, PANEL, 1);
         if (indent > 12)
             module_badge(x + 12, mid - 18, i, values[i]);
-        label(title[i], x + indent, mid - 11, w - controls - indent - 16, 14, 1, INK, -1);
-        label(hint[i], x + indent, mid + 13, w - controls - indent - 16, 12, 0, DIM, -1);
+        label(title[i], x + indent, mid - 11, w - controls - indent - (w >= 530 ? 38 : 16), 14, 1, INK, -1);
+        label(hint[i], x + indent, mid + 13, w - controls - indent - (w >= 530 ? 38 : 16), 12, 0, DIM, -1);
+        int arrow = x + w - controls - 33;
+        add_hit(S_ADDON, 60 + i, x, top + step * i, w - controls - 13, step - 7);
+        if (w >= 530) {
+            unsigned c = hit(x, top + step * i, w - controls - 13, step - 7) ? ACCENT : DIM;
+            cairo_save(cr);
+            color(c, 1);
+            cairo_set_line_width(cr, 1.6);
+            cairo_move_to(cr, arrow, mid - 4);
+            cairo_line_to(cr, arrow + 4, mid);
+            cairo_line_to(cr, arrow, mid + 4);
+            cairo_stroke(cr);
+            cairo_restore(cr);
+        }
+        if (i == 2 && opt.reading == 2) {
+            button(S_ADDON, 65, "重新安装", x + w - controls - 11, mid - 17, controls, 34, 0);
+            continue;
+        }
         choices(x + w - controls - 11, mid - 17, controls, 20 + 10 * i, values[i],
                 !i       ? dark
                 : i == 1 ? ads
@@ -481,8 +697,21 @@ void addon_paint(int x, int y, int w, int height) {
                 i == 2 ? 2 : 3);
     }
     label(broken ? "网页偏好校验失败 · 原文件保留，暂不可修改"
-                 : "仅浏览器网络页 · 点击网址左侧图标设置本站例外",
+                 : "点名称查看详情 · 网址左侧可设本站例外 · 仅浏览器网络页",
           x, top + 3 * step + 14, w, 12, 0, broken ? DANGER : DIM, -1);
+}
+void addon_home(void) {
+    detail = list_offset = -1;
+}
+/* Caller has already confirmed resetting preferences. Don't apply a partial
+ * reset to a corrupt options file or a read-only user volume. */
+int addon_reset(void) {
+    if (!started || broken || hw.fs_health) {
+        toast("网页增强无法写入 · 没有还原偏好");
+        return 0;
+    }
+    addon_act(S_ADDON_RESET, 0);
+    return !memcmp(&opt, &defaults, sizeof opt);
 }
 void addon_act(int a, int k) {
     pick_editor(NULL);
@@ -500,8 +729,12 @@ void addon_act(int a, int k) {
         remind = 1;
     } else if (a == S_ADDON_RESET) {
         next = defaults;
-        list_offset = -1;
+        detail = list_offset = -1;
         remind = 1;
+    } else if (a == S_ADDON_REMOVE) {
+        next.reading = 2;
+        forget_reading(next.site);
+        detail = -1;
     } else if (a == S_ADDON_FORGET && (unsigned)k < SLOTS) {
         memset(next.site + k, 0, sizeof *next.site);
         remind = 1;
@@ -533,11 +766,30 @@ void addon_act(int a, int k) {
         }
         next.ads = k - 30;
         remind = 1;
-    } else if (k == 40 || k == 41)
+    } else if (k == 40 || k == 41) {
+        if (!article_css || opt.reading == 2) {
+            toast("请先检查阅读样式包");
+            return;
+        }
         next.reading = k - 40;
-    else if (k == 50) {
+    } else if (k >= 60 && k <= 63) {
+        detail = k == 63 ? -1 : k - 60;
+        dirty = 1;
+        return;
+    } else if (k == 64) {
+        ask(STATUS, S_ADDON_REMOVE, 0, "移除阅读排版？",
+            "立即撤下样式并清除排版例外。其他模块不变，可随时重新安装。", "移除");
+        return;
+    } else if (k == 65) {
+        if (!article_css || opt.reading != 2) {
+            toast("请检查阅读样式包");
+            return;
+        }
+        next.reading = 0;
+        detail = -1;
+    } else if (k == 50) {
         ask(STATUS, S_ADDON_RESET, 0, "还原网页增强？",
-            "清除本站例外和自定义身份，恢复跟随系统配色并关闭三个增强项。", "还原");
+            "清除全部增强例外和自定义身份，恢复内置模块，关闭三项增强并跟随系统。", "还原");
         return;
     } else if (k >= 51 && k <= 54) {
         list_offset = k == 51 ? 0 : k == 52 ? -1 : list_offset + (k == 53 ? -5 : 5);
@@ -548,8 +800,18 @@ void addon_act(int a, int k) {
         return;
     } else
         return;
-    if (!memcmp(&next, &opt, sizeof opt) || !persist(&next))
+    if (!memcmp(&next, &opt, sizeof opt)) {
+        if (a != S_ADDON_RESET)
+            return; /* reset also clears temporary exceptions */
+    } else if (!persist(&next))
         return;
+    if (a == S_ADDON_REMOVE || a == S_ADDON_RESET)
+        for (int i = 0; i < NWINDOW; i++) {
+            if (a == S_ADDON_RESET)
+                addon_close(i);
+            else
+                forget_reading(temporary[i]);
+        }
     if (diagnostics)
         fprintf(stderr, "[web-options] ua=%d theme=%d dynamic=%d filter=%d text=%d\n", opt.agent, opt.theme,
                 opt.dark, opt.ads, opt.reading);
@@ -557,6 +819,10 @@ void addon_act(int a, int k) {
         addon_theme();
     else
         update_all();
-    if (remind)
+    if (a == S_ADDON_REMOVE)
+        toast("已移除阅读排版");
+    else if (a == S_ADDON && k == 65)
+        toast("已安装 · 选择开启即可使用");
+    else if (remind)
         toast("已保存 · 先保留网页输入，再按 F5 重新请求");
 }

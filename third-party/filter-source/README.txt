@@ -31,7 +31,10 @@ this database is under /system/browse/source inside the VM. In that folder:
   mkdir compiled
   for t in network cosmetic; do ./prepare "$PWD/compiled" "$t" "json/$t.json"; done
 
-Match the browser ABI exactly for the binary cache. Both lists are applied as
-one pair of network and cosmetic rule sets, so cross-list exceptions work for
-supported forms. Unsupported syntax is not emulated. A full count including
+Match the browser ABI exactly for the binary cache. The VM uses
+compiled/ContentRuleList-network and json/hiding.map. Both sets combine
+both upstream lists, including cross-list exceptions in the supported subset.
+The compiled cosmetic list validates the selectors at build time only. The
+browser applies individual top-level USER sheets from the same selector set,
+so leaving a site or pausing its hiding never needs a native CSS list reset. Unsupported syntax is not emulated. A full count including
 skips is generated alongside the lists (coverage.json). No silent online update.

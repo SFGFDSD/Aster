@@ -156,7 +156,8 @@ typedef struct {
     int allow_once, payload_claimed;
     int web_scale;
     double user_zoom;
-    WebKitUserStyleSheet *video_sheet, *reading_sheet;
+    WebKitUserStyleSheet *video_sheet, *reading_sheet, *hiding_sheet;
+    char *style_origin;
     WebKitUserScript *restore_script, *reading_script;
     int content_mode, identity;
 } Tab;
@@ -422,6 +423,7 @@ enum {
     S_UA_OK,
     S_ADDON_RESET,
     S_ADDON_FORGET,
+    S_ADDON_REMOVE,
     W0 = 300,
     W_PAGE,
     W_TAB,
@@ -675,6 +677,8 @@ void web_context(int, int, int);
 void web_scroll(int, int);
 void web_boot(void);
 void addon_theme(void);
+void addon_home(void);
+int addon_reset(void);
 void addon_act(int, int);
 void addon_paint(int, int, int, int);
 void popup_settings(int action, int key);
