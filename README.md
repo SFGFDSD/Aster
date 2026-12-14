@@ -1,94 +1,75 @@
-# Aster 0.9.0-dev.2 · 折芒
+# Aster 0.10.0 · 折芒
 
-**从 BIOS 启动的 x86-64 中文桌面操作系统。** Aster 有自己的内核、驱动和 PrismFS 文件系统。把网页添加到桌面，点图标就能在独立窗口里打开它。
+**一台能从虚拟硬盘启动的 x86-64 中文桌面。** 拖动 VirtualBox 的外边框，桌面会按主机给出的像素重新排布。网页也能放上桌面，像应用一样单独打开。
 
-**[下载虚拟机 · 89.9 MB](https://github.com/SFGFDSD/Aster/releases/download/v0.9.0-dev.2/Aster-0.9.0-dev.2-VirtualBox.7z)** · [预览版说明与校验](https://github.com/SFGFDSD/Aster/releases/tag/v0.9.0-dev.2) · [开机步骤](#先开机) · [中文手册](docs/GUIDE.md) · [从 dev.1 迁移](docs/TRANSFER.md#dev1)
+**[下载整机 · 89.92 MB](https://github.com/SFGFDSD/Aster/releases/download/v0.10.0/Aster-0.10.0-VirtualBox.7z)**　·　[发行页与校验](https://github.com/SFGFDSD/Aster/releases/tag/v0.10.0)　·　[图解 PDF](https://github.com/SFGFDSD/Aster/releases/download/v0.10.0/Aster-0.10.0-Guide.pdf)　·　[交互手册](https://github.com/SFGFDSD/Aster/releases/download/v0.10.0/Aster-0.10.0-QuickStart.html)　·　[教程与试验台](https://github.com/SFGFDSD/Aster-Workshop)
 
-[![Aster dev.2 从虚拟硬盘启动后的中文桌面：极光、湖面与帆船，底部是深色任务栏](docs/screenshots/desktop.webp)](docs/screenshots/desktop.webp?raw=true)
+[![Aster 0.10.0 进入全屏，文件窗口留在左上方，极光下的帆船与任务栏完整可见](docs/screenshots/aurora.webp)](docs/screenshots/aurora.webp?raw=true)
 
-*dev.2 中文桌面 · VirtualBox 7.2.22 软件模拟（IEM）· 1280 × 800。点击任意截图可放大。*
+*VirtualBox 7.2.22 的实际客体画面。Linux、IEM 软件执行，Host+F 后读回 2560 × 1440；封面缩小用于阅读，下方的操作图从本版实帧裁切，点击可放大。*
 
-## 从文件夹到桌面应用
+## 第一次开机
 
-| 文件管理 · `F2` | 独立网页应用 |
-| :---: | :---: |
-| [![文件窗口的图标视图：灯廊的三张图片按数字排序，2.jpg 和 10.jpg 被选中](docs/screenshots/files.webp)](docs/screenshots/files.webp?raw=true) | [![重新开机后用独立窗口 Beacon 打开灯廊，三幅风景下方显示上次保存的 FoldJS](docs/screenshots/beacon.webp)](docs/screenshots/beacon.webp?raw=true) |
-| 在「灯廊」中框选 `2.jpg` 和 `10.jpg`。切换到图标视图，两张图仍然选中。 | 把「灯廊」添加为应用 `Beacon`。关机再开，仍能读到上次保存的 `FoldJS`。 |
+1. Windows 或 Linux 的 x86-64 电脑，开启硬件虚拟化，准备 VirtualBox 7.x。只需 [Aster-0.10.0-VirtualBox.7z](https://github.com/SFGFDSD/Aster/releases/download/v0.10.0/Aster-0.10.0-VirtualBox.7z)，**不用下载源码，不用装增强光盘**。
+2. 正常关闭旧机并备份，在**新目录**里完整解压。保留未启动的原件，复制整个目录供试用。管理器点 **添加**，选副本中的 `Aster-0.10.0/Aster.vbox`，不是 `.vdi`，也不是「导入 OVA」。
+3. 保留 BIOS、VBoxVGA、64 MiB 显存、3D 关闭与 2 GiB 内存。第一次先断开虚拟网线，再选 **Aster 0.10.0 → 启动**。用完从客体左下角 **Aster → 关机**，等管理器显示「已关闭」。
 
-## 从网页复制到便笺
+<details><summary>认准文件 · SHA-256 与版本</summary>
 
-| 浏览器 · `F1` | 便笺 · `F3` |
-| :---: | :---: |
-| [![在普通测试网页上选中文字并右键，浏览器菜单第一项是复制选中文字](docs/screenshots/context.webp)](docs/screenshots/context.webp?raw=true) | [![便笺里的浅绿色选区跨了两行，从 0123456789 到下一行的 Eng](docs/screenshots/selection.webp)](docs/screenshots/selection.webp?raw=true) |
-| 按 `Ctrl+C` 复制，也可以右键点「复制选中文字」。网页有自己的菜单时，优先显示它。 | 按 `Ctrl+V` 粘贴。再从第二行的数字拖到下一行的 `Eng`，就能只复制这段。 |
+`Aster-0.10.0-VirtualBox.7z` · 89,917,137 字节
 
-*操作图为 dev.2 在 QEMU TCG 下的实测截图，已裁切到操作区域。两个离线样例均非空机预装内容。*
-
-## 先开机
-
-试用本版只需 **[下载整机 7z](https://github.com/SFGFDSD/Aster/releases/download/v0.9.0-dev.2/Aster-0.9.0-dev.2-VirtualBox.7z)**。这是开发预览，不是标为 Latest 的稳定版。**Code → Download ZIP** 和 **Source code** 都不能直接开机。
-
-1. 用 7-Zip 把完整的 `Aster-0.9.0-dev.2-VirtualBox.7z` 解压到**新文件夹**，不要覆盖旧版。
-2. 打开 VirtualBox 7.x，点 **添加**。进入刚解压的 `Aster-dev2` 文件夹，选 **`Aster.vbox`**。不是 `.vdi`，也不是「新建」。
-3. 在左边点 **Aster 0.9.0-dev.2**，点 **启动**。点一下虚拟机画面就能用键鼠，默认按右 Ctrl 退出捕获。
-
-需要启用 VT-x / AMD-V 的 x86-64 主机。先离线试用，保留原压缩包作为干净基准。关机请点客体任务栏的 **Aster → 关机 → 确认**。旧版仍是另一台机器；试用新版不需要装 Git、Python 或编译器。
-
-> **仅供隔离试用。** 不要登录账号、输入密码或使用私人文件。不要启用宿主共享、共享剪贴板、拖放、桥接或直通硬盘。安全隔离未验证，NAT 不能替代隔离。正常关机后独立备份旧机，不要删除旧机或替换它的硬盘。
-
-## dev.2 的变化
-
-- **右键**：浏览器和独立应用都先把右键交给网页。点浏览器右上角的 **…**，选 **添加为应用** 就能创建桌面入口。按 `F1` 仍是普通的多标签浏览器。
-- **网站图标**：默认选「自动」，也可以手动挑。支持内嵌 SVG、可读取的网页图标和网络站点的 `/favicon.ico`。拿不到时使用通用图标。从文件窗口直接添加的 HTML 在首次作为应用打开后再尝试取图。
-- **英文直输**：去掉了拼音和切换键。按 `F3`，输入 `first.md`，按 `Tab`，直接打 `Hello Aster`。中文仍可显示、选择、粘贴和保存。
-- **选择和互贴**：从字上向左或向右拖，按 `Ctrl+C`，在目标处按 `Ctrl+V`。可编辑的文字还可以用 `Ctrl+X` 剪切。网页、地址栏和便笺共用虚拟机内的文字剪贴板。便笺支持跨行选择、`Shift` 加方向键、`Ctrl+Z` 撤销和 `Ctrl+S` 保存。
-
-**已有 dev.1 的数据？** 新机器不会自动读取旧资料。请按 [迁移说明](docs/TRANSFER.md#dev1) 先检查，再从旧机的关机副本把资料复制到另一台 dev.2。
-
-## 试试「灯廊」
-
-上图用的「灯廊」是一个普通网页。要自己试，可按 [构建指南](docs/BUILD.md) 准备环境，在源码根目录运行 `python3 tools/package.py transfer /path/to/empty-dir`，输出目录需要事先创建。解开生成的交换包，再把样例导入新的临时盘：
-
-```sh
-# 在解压后的 Transfer 目录内。仅示例；请替换为自己的真实路径。
-python3 tools/transfer.py import /path/to/clean/Aster.vdi /path/to/new-vm sample/灯廊 --system docs/SYSTEM.id
+```text
+ee04bd8523222774480f72b1d45c39adf67f0cfbab1ff1cccedda372695199c4
 ```
 
-看到 `OK` 文件后添加 `new-vm/Aster-0.9.vbox`。F2 → 收件箱 → 灯廊：
+[这一版的校验表](https://github.com/SFGFDSD/Aster/releases/download/v0.10.0/Aster-0.10.0-SHA256SUMS) 核对下载件；解压目录中的 `SHA256SUMS` 核对未启动的 `.vdi` 和 `.vbox`。登记或开机都会改变文件。GitHub 的 **Code → Download ZIP** 和自动生成的两份 Source code 都不是开机包。请从上面写明版本的链接下载，不要靠 Latest 猜版本。
 
-- 打开「图 片」，从最后一列以右的空白向左拖，再从两行之间拖一次。按 Esc 可撤销尚未松开的框。点列头排序，拖分隔线调宽；空间不够时沿底部横滚。
-- 打开 `index.html`，在授权提示中允许该作品目录；Ctrl+D 收藏。回到 F2，右键首页 → **编辑源文件**，Ctrl+F 将 `01` 替换为 `41`，Ctrl+S；F1、F5 对照页面左上角。另开 `second.html`，再 Ctrl+D。Ctrl+Shift+O 可见两条收藏。
-- 切回浏览器的「灯廊」首页按 Ctrl+Shift+A，或从文件窗口右键首页 → **添加为应用…**。选「引用作品目录」，命名为 `Beacon`，保留「自动」或手选图标，确认。点桌面应用，输入文字并点网页的「保存」。F1 打开普通浏览器；分别关窗。**应用窗口 Ctrl+L 是来源说明**，并不把它切换成普通浏览器。
-- F6 换浅色、调整任务栏和 24 小时制。用客体菜单关机，重开核对设置、收藏、文件和网页内容。移除桌面入口、卸载应用、恢复偏好是不同操作。只在演练副本上试清理。
+</details>
 
-完整的移动、压缩与回传演练在 [中文手册](docs/GUIDE.md)。建议用独立副本走一遍，再决定是否导入非敏感作品。
+> 这是开发预览。Aster 自己实现内核、设备驱动、PrismFS 和桌面，浏览器与媒体使用 WebKitGTK、GStreamer 等现有组件。WebKit 进程沙箱未启用，NAT 不是安全隔离。请用测试环境，不登录、不复制机密、不存放唯一的资料副本。
 
-## 验证网页能否保存
+## 拖窗、全屏，试一段中文
 
-客体使用盘内的 WebKitGTK，不调用宿主浏览器。独立应用把 **WebKit 原生 IndexedDB** 写到个人卷。它不是文本快照：索引、二进制、附件及 SQLite 日志由引擎处理。每个应用都有自己的数据库目录。普通标签和隐私窗口的站点数据仍是临时的，收藏与会话入口另管。
+| 显示与主机 | 便笺里多一行 |
+| :---: | :---: |
+| [![设置显示与主机：分辨率、自动跟随与本次共享开关](docs/screenshots/display.webp)](docs/screenshots/display.webp?raw=true) | [![Aster 便笺收到来自隔离主机的两行文字，并另加一行 a20](docs/screenshots/notes.webp)](docs/screenshots/notes.webp?raw=true) |
+| `左 Ctrl + 左 Alt + D` 看真实尺寸。试着把鼠标移出，再拖 VirtualBox 外框。 | 两端都开启后，从主机复制两行测试文字。`F3` 开便笺，Tab 到正文，再粘贴。 |
 
-解开 Transfer 包后，可用 `IndexedDB.html`（回声笺）做[断网冷启动试验](docs/GUIDE.md#回声笺)：添加为应用，保存短句，记下随机编号。关机再开，从同一个桌面图标检查短句与编号。**不用为它打开额外开关，也不用把现有网页改写成系统程序。** 不会自动带回旧版临时数据库、宿主浏览器资料或账号。冷启动前后的实测见 [验收表](docs/TESTS.md)。用例、预算和失败条件见 [COMPAT.md](docs/COMPAT.md)。
+- **整机全屏**用 `Host + F`，再按一次退出；Windows 默认 Host 键通常是右 Ctrl。`F11` 是网页全屏。看不清时用 `左 Ctrl + 左 Alt + 0` 回到 1280 × 800；再点「恢复跟随」。
+- **共享纯文字默认关**。在可信测试机上，把宿主剪贴板换成无敏感内容的文字。VirtualBox 选择「共享剪贴板 → 双向」，Aster 点「本次启用」。便笺里添一行后全选、复制，回宿主粘贴核对。用毕断开两端，不开放文件传输。不会清空已保存的内容或剪贴板历史。
+- **网页另测**。在 `Window.html` 自动聚焦的多行框里粘贴两行，用 `Ctrl + End` 到末行后再续写，复制和剪切都核对了主机实收。IEM 下这次剪切到主机读回约 49 秒，别连按，也不要把剪切当备份。 手动复测请看 [文字边界与步骤](docs/FOLD.md)。
 
-## 实测范围
+## 网页拿到了哪两张图？
 
-- **VirtualBox 7.2.22**：原配置已登记检查。实际启动的是独立副本，使用 IEM、992 MiB 和 Null 音频，能进入桌面并正常关机。不是默认硬件加速或扬声器听音测试。
-- **QEMU TCG**：本地样例测试了文件操作、添加网页应用、关机后读回数据、右键和文字互贴。另有[实际网站测试](docs/TESTS.md)，不代表整站所有功能通过。
-- **尚有限制**：整段媒体声音对照和外站连续播放未通过；WebKit 沙箱、系统调用和文件权限隔离未验证。详见 [兼容边界](docs/COMPAT.md)。
+| 浏览器 · 确认前 | 独立应用 · 收到后 |
+| :---: | :---: |
+| [![在普通标签里，从三张合成照片中选中 2.jpg 和 10.jpg，确认按钮显示 2 项](docs/screenshots/choose.webp)](docs/screenshots/choose.webp?raw=true) | [![独立的 Pair 网页逐个读文件，显示两个名字、字节数和 CRC32](docs/screenshots/receipt.webp)](docs/screenshots/receipt.webp?raw=true) |
 
-## 从哪里继续
+同一份离线 `Pair.html`，在普通标签和独立应用中分别试过。网页自己读文件内容，关机后再从盘里核对。多选得到 **61 字节**，只含 `2.jpg` 和 `10.jpg`；单选对照 **39 字节**。另一次回环表单测试中，取消时没有 POST，确认后服务器收到了两份和原图逐字节相同的 JPEG。
 
-[本版源码](https://github.com/SFGFDSD/Aster/tree/v0.9.0-dev.2) · [第三方源档](https://github.com/SFGFDSD/Aster/releases/download/v0.9.0-dev.2/Aster-0.9.0-dev.2-ThirdPartySources.tar) · [全部版本](https://github.com/SFGFDSD/Aster/releases)
+自己试：[下载交换工具和合成样例](https://github.com/SFGFDSD/Aster/releases/download/v0.10.0/Aster-0.10.0-Transfer.zip) → [导入 Pair 与三张图](docs/FOLD.md) → [核对实际回执](https://github.com/SFGFDSD/Aster-Workshop/tree/main/results/0.10.0/browser)。操作图为本版在 QEMU TCG 的实帧，样例不是预装内容。网页请求多选才会交多份文件；不支持上传整个目录。
 
-标签 `v0.9.0-dev.2` 保留从 dev.1 接续的 14 次开发提交，指向验收源码 `181a6ea`。分支在此之后只改动 `README.md` 和 `docs/screenshots/`。第三方源档 TAR 含清单中的 368 件源文件、lwIP 和说明，不含内部核验的历史签名索引。
+## 旧机不动，新机冷启动
 
-| 要做的事 | 对应文件 |
-|---|---|
-| 首次安装、VM 报错、无网或无声 | [快速上手](docs/START.txt) · [VirtualBox 核对单](docs/VBOX.md) |
-| 操作、键位、输入、文件、浏览器、网页应用 | [中文手册](docs/GUIDE.md) · [兼容性和边界](docs/COMPAT.md) |
-| 旧盘迁移、只读检查、救援、回退 | [交换与迁移](docs/TRANSFER.md) · [0.8 基线](docs/BASELINE.md) |
-| 个人卷为何是 512 MiB 而非整盘大小 | [PrismFS 2 与 ABI](docs/PRISM.md) |
-| 在新的 WORK 编译、生成镜像、运行测试 | [构建](docs/BUILD.md) · [验收表](docs/TESTS.md) |
-| 盘内文件、组件归属、许可和对应源包 | [固定区文件](docs/CONTENTS.tsv) · [第三方说明](third-party/README.md) |
-| 核验完整附件、准备本地提交及发布审查 | [交付与发布门槛](docs/DELIVERY.md) |
+| 迁移后的回声笺 | 内置短片 Orbit |
+| :---: | :---: |
+| [![从 dev.2 测试盘迁入本版，关机冷启后在回声笺的读回区看到 FoldJS 718](docs/screenshots/echo.webp)](docs/screenshots/echo.webp?raw=true) | [![浏览器内置本地播放器与 Orbit 的轨道画面](docs/screenshots/orbit.webp)](docs/screenshots/orbit.webp?raw=true) |
+| 看下方数据库**读回区**，不是输入框。合成数据的文字、编号和 UTC 在旧机冷启和迁入后保持一致。 | `F4` 打开内置 16 秒影片。另录制虚拟声卡的输出，比对双声道，画面和声音分开判定。 |
 
-不要将测试盘、个人卷、快照或录屏提交到仓库。保留可回退的 `v0.8.0` 和 `v0.9.0-dev.1`。校验和能发现文件差异，不能证明来源可信或网站安全。
+0.10.0 默认是一台新空机。先保留旧机完整备份，取正常关机后的独立完整克隆和本版新空盘。在交换工具中先用 `--plan` 核对，再向不存在的新目录输出。**不要写旧盘，不要直接把快照基盘当成当前资料。** 回退时关掉新机，再开原机；新机产生的更改不会自动带回去。
+
+[从 dev.2 迁移](docs/TRANSFER.md#dev2) · [其他版本与恢复](docs/TRANSFER.md) · [离线工具](https://github.com/SFGFDSD/Aster/releases/download/v0.10.0/Aster-0.10.0-Transfer.zip) · [PrismFS 2](docs/PRISM.md)
+
+## 实测范围与工程
+
+- **VirtualBox**：Linux、隔离的 X11，Qt 前端实拖、进出全屏、鼠标移出与便笺回贴。启动测试用另一份 992 MiB、IEM、Null 音频配置。未在 Windows 硬件加速环境或真实扬声器上验收。
+- **QEMU**：单 CPU TCG，桌面、浏览器、迁移、故障恢复与 AC97。这批 QEMU 录音的本地和分段用例各跑 2 次，4 份都达到双声道全重叠门槛。 内置片和本地分段测试不代替在线站点、原视频、口型同步或实际听感。
+- **存储异常**：QEMU 有一次导入测试盘启动时进入只读保护，未能打开测试页。停机副本与输入相同，后续九次复查未复现；原因未定。遇到存储警告请停止写入、保留原盘和备份。 [读回及处置](docs/RESULTS.md)
+- **资料分工**：本仓库保留构建源码与 [回归测试](tests/)。[Aster Workshop](https://github.com/SFGFDSD/Aster-Workshop) 收录图文手册、旧版 PDF、浏览器练习、测试快照和可复核的合成记录，不含任何人的工作盘。
+
+| 要找什么 | 入口 |
+| --- | --- |
+| 开机与使用 | [先读](docs/START.txt) · [桌面手册](docs/GUIDE.md) · [VirtualBox](docs/VBOX.md) · [兼容范围](docs/COMPAT.md) |
+| 复测 | [本次整机结果](docs/RESULTS.md) · [判据与开发记录](docs/TESTS.md) · [实测样本](https://github.com/SFGFDSD/Aster-Workshop/tree/main/results/0.10.0) |
+| 构建与交付 | [从这里开始](START-HERE.md) · [构建](docs/BUILD.md) · [下载与核验](docs/DELIVERY.md) · [对应源与许可](third-party/README.md) |
+| 旧版 | [0.9.0-dev.2](https://github.com/SFGFDSD/Aster/releases/tag/v0.9.0-dev.2) · [0.9.0-dev.1](https://github.com/SFGFDSD/Aster/releases/tag/v0.9.0-dev.1) · [0.8.0](https://github.com/SFGFDSD/Aster/releases/tag/v0.8.0) |
