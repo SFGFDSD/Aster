@@ -4,7 +4,11 @@ Usage: python3 tests/context_link.py Aster.vdi NEW_DIR [--baseline].
 The old build is expected to miss the new-tab request, never the window.
 """
 
-import json, sys, threading, time, urllib.parse
+import json
+import sys
+import threading
+import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from driver import VM, require
@@ -22,6 +26,13 @@ function seen(s){fetch('/seen?'+encodeURIComponent(s),{cache:'no-store'})}
 let code=document.querySelector('code');if(code) code.textContent=location.href;
 seen(location.href); addEventListener('keydown',e=>{if(e.key==='j')seen('key:'+location.href)})
 </script>"""
+# Only known synthetic locations are compared. Never serialize URLs.
+EVENTS = {
+    ROOT: "origin",
+    ROOT + PATH: "destination",
+    "key:" + ROOT: "key-origin",
+    "key:" + ROOT + PATH: "key-destination",
+}
 log = []
 
 
@@ -31,8 +42,8 @@ class Local(BaseHTTPRequestHandler):
         ok = True
         if self.path.startswith("/seen?"):
             row = urllib.parse.unquote(self.path.split("?", 1)[1])
-            log.append(row)
-            print(row, flush=True)
+            log.append(EVENTS.get(row, "unexpected"))
+            print(log[-1], flush=True)
         elif self.path in ("/", "/" + PATH.split("#")[0]):
             data = ((PAGE if self.path == "/" else DETAIL) + PROBE).encode()
         else:
@@ -51,7 +62,7 @@ class Local(BaseHTTPRequestHandler):
 def saw(m, s, n=13):
     limit = time.monotonic() + n
     while time.monotonic() < limit:
-        if s in log[m:]:
+        if EVENTS[s] in log[m:]:
             return True
         time.sleep(0.1)
     return False
@@ -59,6 +70,7 @@ def saw(m, s, n=13):
 
 def run(image, folder, legacy=False):
     results = {}
+    log.clear()
     with ThreadingHTTPServer(("127.0.0.1", 8765), Local) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         with VM(Path(image), folder, net=True, ram=1580) as u:
@@ -111,7 +123,9 @@ def run(image, folder, legacy=False):
                 u.wait(0.7)
             u.power()
         server.shutdown()
-    (Path(folder) / "context-link.json").write_text(json.dumps(dict(results=results, events=log), indent=2))
+    (Path(folder) / "context-link.json").write_text(
+        json.dumps(dict(results=results, events=log), indent=2)
+    )
     require(results["window"] == [True, True], "window regression")
     require(results["tab"] == [not legacy, True], "tab target or original")
     if not legacy:

@@ -24,6 +24,53 @@ static IConsole *console;
 static IKeyboard *keys;
 static IMouse *mouse;
 static IDisplay *display;
+static FILE *meter;
+/* Optional read-only display measurement from inside the controller that
+ * owns this private IConsole. Never use a bitmap address from a remote
+ * attachment. The bitmap reference is held only during one small sample;
+ * no raw memory, pointers, clipboard text, or URLs in the trace. */
+static long long stamp_us(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now))
+        return -1;
+    return (long long)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+static void observe(void) {
+    IDisplaySourceBitmap *bitmap = NULL;
+    PRUint8 *base = NULL;
+    PRUint32 width = 0, height = 0, bits = 0, stride = 0, format = 0;
+    long long start = stamp_us();
+    HRESULT hr = IDisplay_QuerySourceBitmap(display, 0, &bitmap);
+    if (SUCCEEDED(hr) && bitmap)
+        hr = IDisplaySourceBitmap_QueryBitmapInfo(bitmap, &base, &width, &height, &bits, &stride, &format);
+    unsigned n = 0, sum = 0, sq = 0, dy = 0, hash = 2166136261u;
+    if (SUCCEEDED(hr) && bitmap && base && width >= 992 && height >= 598 && width <= 3840 && height <= 2160 &&
+        bits == 32 && stride >= width * 4 && stride <= 3840 * 4) {
+        /* Same central 840 x 460 and sampling grid as the native GUI trace.
+         * 3*140*77*255^2 is less than UINT32_MAX. */
+        for (unsigned y = 138; y < 598; y += 6) {
+            const PRUint8 *row = base + y * stride;
+            for (unsigned x = 152; x < 992; x += 6)
+                for (unsigned k = 0; k < 3; ++k) {
+                    unsigned v = row[x * 4 + k];
+                    n++;
+                    sum += v;
+                    sq += v * v;
+                    hash = (hash ^ v) * 16777619u;
+                }
+        }
+        for (unsigned y = 139; y < 598; ++y) {
+            const PRUint8 *row = base + y * stride;
+            const PRUint8 *above = row - stride;
+            for (unsigned x = 152; x < 992; x += 17)
+                dy += abs((int)row[x * 4 + 1] - above[x * 4 + 1]);
+        }
+    }
+    if (bitmap)
+        IDisplaySourceBitmap_Release(bitmap);
+    fprintf(meter, "%lld\t%lld\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%08x\n", start, stamp_us(), width, height,
+            stride, format, n, sum, sq, dy, hash);
+}
 /* Delays and the overall test budget must use the same clock. Host
  * wall-clock steps must not unexpectedly power down a disposable run. */
 static time_t seconds_now(void) {
@@ -159,7 +206,11 @@ int main(int argc, char **argv) {
     time_t start = seconds_now();
     while (instructions && seconds_now() - start < 1800) {
         PRUint32 state;
-        events(26);
+        if (meter) {
+            F->pfnProcessEventQueue(4);
+            observe();
+        } else
+            events(26);
         IEvent *ev = NULL;
         if (SUCCEEDED(IEventSource_GetEvent(eventsFrom, headless, 0, &ev)) && ev) {
             ICanShowWindowEvent *show = NULL;
@@ -193,6 +244,21 @@ int main(int argc, char **argv) {
             case 'a': CHECK(IMouse_PutMouseEventAbsolute(mouse, a, b, d, 0, c)); break;
             case 'r': CHECK(IMouse_PutMouseEvent(mouse, a, b, d, 0, c)); break;
             case 'd': CHECK(IDisplay_SetVideoModeHint(display, 0, 1, 0, 0, 0, a, b, 32, 1)); break;
+            case 'o':
+                if (meter) {
+                    fclose(meter);
+                    meter = NULL;
+                }
+                if (a > 0 && a <= 9999) {
+                    snprintf(name, sizeof name, "during-%02u.tsv", (unsigned)a);
+                    meter = fopen(name, "wx");
+                    if (!meter) {
+                        perror(name);
+                        break;
+                    }
+                    fputs("start_us\tend_us\tw\th\tstride\tformat\tn\tsum\tsumsq\tstep\thash\n", meter);
+                }
+                break;
             case 'i':
                 if (screen_info())
                     goto stop;
@@ -211,6 +277,8 @@ int main(int argc, char **argv) {
         printf("ok=%u\n", ++step);
     }
 stop:;
+    if (meter)
+        fclose(meter);
     PRUint32 state;
     IConsole_GetState(console, &state);
     int result2 = state != MachineState_PoweredOff;

@@ -22,5 +22,7 @@ let db,prior=-1;async function init(){const q=indexedDB.open(dbName,1);q.onupgra
  await post('ready',{prior,stored:+localStorage.getItem('last'),images:images.filter(im=>im.naturalWidth===384).length,paragraphs:document.querySelectorAll('p').length,bytes:data.length,ink:c.getImageData(0,0,1,1).data[3],dark:document.documentElement.hasAttribute('data-darkreader-mode'),bridge:!!window.webkit?.messageHandlers?.board,scope:typeof window.DarkReader});}
 addEventListener('load',()=>init().catch(()=>post('fail-open')));
 field.oninput=async()=>{if(field.value!=='log'||n++)return;try{const tx=db.transaction('note','readwrite');const p=ready(tx);tx.objectStore('note').put({step:t,data:data.slice(0,65536)},'last');await p;localStorage.setItem('last',String(t));statusBox.textContent='已提交 '+t;await post('saved',{length:field.value.length})}catch{post('fail-save')}};
-let sent=false;window.onscroll=()=>{if(!sent&&scrollY>=22){sent=true;post('scroll',{moved:true})}};
+let sent=false,dy=0;
+addEventListener('wheel',ev=>{dy=ev.deltaY},{passive:true});
+window.onscroll=()=>{if(!sent&&scrollY>=22){sent=true;post('scroll',{top:scrollY,dy})}};
 </script></body></html>

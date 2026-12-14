@@ -4,7 +4,13 @@ No external ad requests or overrides. Images, fetch, script and frame URLs
 match actual upstream rules; check their origin and the full list separately.
 """
 
-import argparse, collections, contextlib, json, io, threading, time
+import argparse
+import collections
+import contextlib
+import json
+import io
+import threading
+import time
 from pathlib import Path as P
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from PIL import Image
@@ -172,6 +178,11 @@ def validate(rows, mode, out):
         check("site-exception", CUSTOM, 0, 0, 0, 0, 1, port=8766)
         check("cross-origin", CUSTOM, 0, 1, 1, 1, 1)
         check("return-origin", CUSTOM, 0, 0, 0, 0, 1, port=8766)
+        check("link-to-a", CUSTOM, 0, 1, 1, 1, 1)
+        check("link-to-b", CUSTOM, 0, 0, 0, 0, 1, port=8766)
+        order = ["site-exception", "cross-origin", "return-origin", "link-to-a", "link-to-b"]
+        tickets = [rows[tag]["dom"]["ticket"] for tag in order]
+        require(all(a < b for a, b in zip(tickets, tickets[1:])), "stale result from earlier document")
 
         def pixels(n):
             with Image.open(out / (n + ".png")) as im:
@@ -251,8 +262,21 @@ def run(img, out, mode):
             def refresh(label, port=8765, key="f5"):
                 m = u.mark()
                 n = len(observed)
-                u.keys(key)
-                u.until("finished 10.0.2.2", m, 46)
+                j = len(calls)
+                if isinstance(key, tuple):
+                    u.click(*key)
+                else:
+                    u.keys(key)
+                try:
+                    u.until("finished 10.0.2.2", m, 46)
+                except TimeoutError:
+                    u.shot("interrupted-" + label)
+                    # Only booleans / fixture event counts; do not log key values.
+                    fields = ("ticket", "taps", "routeKeys", "edit")
+                    witness = [{k: v[k] for k in fields} for p, v in observed[-6:]]
+                    (out / "interrupted.json").write_text(json.dumps(witness))
+                    raise
+                require(any(p == port and path == "/" for p, path, _ in calls[j:]), label + ": stale HTTP")
                 end = time.monotonic() + 6
                 while n == len(observed) and time.monotonic() < end:
                     u.wait(0.12)
@@ -340,8 +364,31 @@ def run(img, out, mode):
                 site(u, 1)
                 refresh("site-exception", 8766)
                 u.click(687, 239)
+                # Confirm the click on this document before the keyboard round
+                # trip. A receipt from the other tab is not sufficient.
+                ticket = result["site-exception"]["dom"]["ticket"]
+                end = time.monotonic() + 5
+                while time.monotonic() < end:
+                    if any(
+                        p == 8766 and v["ticket"] == ticket and v["taps"] and not v["edit"]
+                        for p, v in observed
+                    ):
+                        break
+                    u.wait(0.1)
+                else:
+                    u.shot("missing-tap")
+                    raise TimeoutError("site-exception: no document tap")
                 refresh("cross-origin", 8765, "c")
                 refresh("return-origin", 8766, "c")
+                # Repeat with ordinary links navigated by PS/2, not script
+                # assignments and not direct calls to the browser API.
+                for src, label, port in [
+                    ("return-origin", "link-to-a", 8765),
+                    ("link-to-a", "link-to-b", 8766),
+                ]:
+                    x, y = result[src]["dom"]["peer"]
+                    require(50 < x < 530 and 0 < y < 75, "link outside header")
+                    refresh(label, port, (93 + x, 129 + y))
             if mode == "cold":
                 panel(u)
                 u.shot("settings")

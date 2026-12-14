@@ -5,7 +5,13 @@ clean disk and the default 1280x800 density. User-net visits loopback only.
 """
 
 from pathlib import Path
-import io, sys, time, threading, json, re
+from contextlib import contextmanager, suppress
+import io
+import sys
+import time
+import threading
+import json
+import re
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from PIL import Image, ImageDraw
 from driver import VM, require, sha
@@ -93,6 +99,19 @@ def stats(u):
     return dict(zip(("ms", "free_MiB", "paints", "processes", "tasks", "fds"), map(int, samples[-1])))
 
 
+@contextmanager
+def preserve_failure(u, folder):
+    # The page, inputs and storage contain fixed fixtures only. Never replay
+    # an input silently or advance the round on a timeout.
+    try:
+        yield
+    except Exception:
+        (folder / "partial.json").write_text(json.dumps(rows, indent=2))
+        with suppress(Exception):
+            u.shot("interrupted")
+        raise
+
+
 def trial(image, folder):
     folder.mkdir(mode=0o700)
     origin = sha(image)
@@ -105,7 +124,7 @@ def trial(image, folder):
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         for boot in ("run", "cold"):
             out = folder / boot
-            with VM(seed, out, net=True, ram=1380) as u:
+            with VM(seed, out, net=True, ram=1380) as u, preserve_failure(u, folder):
                 if boot == "run":
                     setting(u, (982, 388), (986, 473), (974, 555))
                     u.until("dynamic=2 filter=2 text=1", limit=8)
@@ -124,9 +143,7 @@ def trial(image, folder):
                     u.keys("ret")
                     r = wait(n, "ready", 39)
                     require(
-                        r["prior"] == r["stored"] == n - 1
-                        and r["images"] == 12
-                        and r["paragraphs"] == 96,
+                        r["prior"] == r["stored"] == n - 1 and r["images"] == 12 and r["paragraphs"] == 96,
                         "state and images",
                     )
                     require(
@@ -142,11 +159,18 @@ def trial(image, folder):
                     if n in (1, 10, 20, 21):
                         u.shot("open-" + str(n))
                     if boot == "run":
+                        e = u.seconds()
                         u.type("log")
                         require(wait(n, "saved", 17)["length"] == 3, "editor")
-                        u.wheel(1)
-                        u.wheel(1)
-                        wait(n, "scroll", 8)
+                        entry["edit_and_commit_s"] = round(u.seconds() - e, 3)
+                        # HMP mouse_move on this QEMU/PS2 path: +1 is towards
+                        # the top (DOM deltaY -69). Confirm both wheel input
+                        # and actual forward displacement, not a repaint.
+                        u.wheel(-1)
+                        u.wheel(-1)
+                        scroll = wait(n, "scroll", 8)
+                        require(scroll["dy"] > 0 and scroll["top"] >= 22, "wheel direction")
+                        entry["first_scroll_px"] = scroll["top"]
                         if n in (1, 10, 20):
                             u.shot("scrolled-" + str(n))
                     u.keys("ctrl-w")

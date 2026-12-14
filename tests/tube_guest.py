@@ -7,7 +7,14 @@ in-page playback controls. Input is exclusively PS/2 through the QEMU monitor.
 """
 
 from pathlib import Path
-import threading, time, json, sys, os, re, importlib.util, wave
+import threading
+import time
+import json
+import sys
+import os
+import re
+import importlib.util
+import wave
 import numpy as np
 from PIL import Image
 from driver import VM, require
@@ -18,13 +25,14 @@ PROBE = b"""<script>
 (()=>{let seq=0;
 function send(t){const v=document.querySelector('video'),b=document.querySelector('[data-play="autoplay"]');if(!v)return;
 let f=v.getVideoPlaybackQuality?.()||{},a=b?.getBoundingClientRect(),g=v.getBoundingClientRect();
-let marks=[t,++seq,location.hash,v.currentTime,Number.isFinite(v.duration)?v.duration:-1,v.paused,v.readyState,v.videoWidth,v.videoHeight,f.totalVideoFrames??-1,f.droppedVideoFrames??-1,v.error?.code||0,a&&[Math.round(a.x+a.width/2),Math.round(a.y+a.height/2),b.getAttribute('aria-checked')],[g.x,g.y,g.width,g.height].map(Math.round)];fetch('/timing?'+encodeURIComponent(JSON.stringify(marks)),{cache:'no-store'}).catch(()=>{});}
+const slug=new URLSearchParams(location.hash.slice(location.hash.indexOf('?')+1)).get('v');
+let marks=[t,++seq,slug&&/^[a-z0-9_-]{1,48}$/.test(slug)?slug:'none',v.currentTime,Number.isFinite(v.duration)?v.duration:-1,v.paused,v.readyState,v.videoWidth,v.videoHeight,f.totalVideoFrames??-1,f.droppedVideoFrames??-1,v.error?.code||0,a&&[Math.round(a.x+a.width/2),Math.round(a.y+a.height/2),b.getAttribute('aria-checked')],[g.x,g.y,g.width,g.height].map(Math.round)];fetch('/timing?'+encodeURIComponent(JSON.stringify(marks)),{cache:'no-store'}).catch(()=>{});}
 for(const k of ['playing','ended','seeking','seeked','waiting','pause','error'])addEventListener(k,e=>{if(e.target.tagName==='VIDEO')send(k)},true);
 setInterval(()=>send('tick'),820);
 })();</script>"""
 
 
-def run(image, folder, site):
+def run(image, folder, site, window=False):
     root = Path(site)
     dest = Path(folder)
     clock = time.monotonic
@@ -40,6 +48,12 @@ def run(image, folder, site):
     quality = os.environ.get("QUALITY", "")
     require(quality in ("", "360", "480", "720"), "fixture quality")
     allow = os.environ.get("SOUND") == "allow"
+    if window:
+        from tube_window import observe, stamp, FIXTURES
+
+        require(
+            (clip, mode, quality) in FIXTURES and allow, "window: known fixture and SOUND=allow required"
+        )
 
     class Local(tt.Site):
         def do_GET(self):
@@ -52,7 +66,8 @@ def run(image, folder, site):
             elif self.path == "/run":
                 self.send_response(302)
                 self.send_header(
-                    "Location", "/#watch?v=" + clip + "&mode=" + mode + ("&q=" + quality if quality else "")
+                    "Location",
+                    "/#watch?v=" + clip + "&mode=" + mode + ("&q=" + quality if quality else ""),
                 )
                 self.send_header("Content-Length", "0")
                 self.end_headers()
@@ -75,7 +90,13 @@ def run(image, folder, site):
                 )
             else:
                 if self.path.startswith("/media/"):
-                    requests.append([self.path, self.headers.get("Range"), round(clock() - start, 3)])
+                    requests.append(
+                        [
+                            self.path.partition("?")[0],
+                            self.headers.get("Range"),
+                            round(clock() - start, 3),
+                        ]
+                    )
                 return super().do_GET()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -127,7 +148,7 @@ def run(image, folder, site):
             u.keys("ctrl-l")
             u.type("http://10.0.2.2:8765/run")
             u.keys("ret")
-            first = await_row(lambda r: r[4] > 0, 60)
+            await_row(lambda r: r[4] > 0, 60)
             u.shot("loaded")
             first_key = False
             first_seek = None
@@ -138,7 +159,9 @@ def run(image, folder, site):
                 frame = await_row(playing, 22, len(rows))
             u.shot("first")
             print("initial frame", frame, flush=True)
-            if frame:
+            if window:
+                trace = observe(u, start, (clip, mode, quality))
+            elif frame:
                 box = frame[12]
                 if box and box[2] == "false":
                     x, y = box[:2]
@@ -152,7 +175,10 @@ def run(image, folder, site):
                 j = len(rows)
                 u.keys("2")
                 r = await_row(lambda r: r[2] == frame[2] and r[0] == "seeked", 55, j)
-                first_seek = next((v for v in rows[j:] if v[0] == "seeking" and v[2] == frame[2]), None)
+                first_seek = next(
+                    (v for v in rows[j:] if v[0] == "seeking" and v[2] == frame[2]),
+                    None,
+                )
                 print("after seek", r, flush=True)
                 u.shot("seek")
                 u.wait(4)
@@ -164,9 +190,7 @@ def run(image, folder, site):
                 ended = await_row(lambda r: r[0] == "ended" and r[2] == frame[2], 40, j)
                 u.wait(0.8)
                 u.shot("end")
-                second = await_row(
-                    lambda r: playing(r) and r[2].split("&")[0] != frame[2].split("&")[0], 65, j
-                )
+                second = await_row(lambda r: playing(r) and r[2] != frame[2], 65, j)
                 print("end event", ended, "second", second, flush=True)
                 # A two-second interval alone is inconclusive on a TCG machine.
                 # Retain that pair AND sample a fixed extended window. Never seek,
@@ -188,7 +212,10 @@ def run(image, folder, site):
                         u.keys("k")
                         u.wait(0.6)
                 elif rows and rows[-1][5] and rows[-1][2] != frame[2]:
-                    print("next initially paused, testing manual play separately", flush=True)
+                    print(
+                        "next initially paused, testing manual play separately",
+                        flush=True,
+                    )
                     k = len(rows)
                     u.keys("k")
                     manual = await_row(playing, 23, k)
@@ -226,6 +253,12 @@ def run(image, folder, site):
         "mode": mode,
         "quality": quality or "auto",
     }
+    if window:
+        result["manual_first"] = first_key
+        result["player_area"] = frame[13] if frame else None
+        result["dom_resolution"] = frame[7:9] if frame else None
+        stamp(dest, result, trace, rows)
+        return
     if frame:
 
         def pixels(n):
@@ -233,7 +266,14 @@ def run(image, folder, site):
             return np.asarray(
                 Image.open(dest / (n + ".png"))
                 .convert("RGB")
-                .crop((93 + x + w // 5, 129 + y + h // 5, 93 + x + 4 * w // 5, 129 + y + 4 * h // 5))
+                .crop(
+                    (
+                        93 + x + w // 5,
+                        129 + y + h // 5,
+                        93 + x + 4 * w // 5,
+                        129 + y + 4 * h // 5,
+                    )
+                )
             ).astype(float)
 
         def difference(n, m):
@@ -308,4 +348,8 @@ def run(image, folder, site):
 
 
 if __name__ == "__main__":
-    run(*sys.argv[1:4])
+    require(
+        len(sys.argv) == 4 or (len(sys.argv) == 5 and sys.argv[4] == "--continuous"),
+        "use: tube_guest.py UNUSED_IMAGE NEW_DIR TRUSTED_LOCAL_SITE [--continuous]",
+    )
+    run(*sys.argv[1:4], window=len(sys.argv) == 5)
