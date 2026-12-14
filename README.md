@@ -1,6 +1,6 @@
 # Aster 0.11.0 · 夜航
 
-**[下载 VirtualBox 整机 · 91.76 MB](https://github.com/SFGFDSD/Aster/releases/download/v0.11.0/Aster-0.11.0-VirtualBox.7z)**　·　[图文手册](https://github.com/SFGFDSD/Aster/releases/download/v0.11.0/Aster-0.11.0-QuickStart.html)　·　[校验表](https://github.com/SFGFDSD/Aster/releases/download/v0.11.0/Aster-0.11.0-SHA256SUMS)　·　[发行页](https://github.com/SFGFDSD/Aster/releases/tag/v0.11.0)　·　[工坊书架](https://github.com/SFGFDSD/Aster-Workshop/tree/preview/v0.11.0)
+**[下载 VirtualBox 整机 · 91.76 MB](https://github.com/SFGFDSD/Aster/releases/download/v0.11.0/Aster-0.11.0-VirtualBox.7z)**　·　[图文手册](https://github.com/SFGFDSD/Aster/releases/download/v0.11.0/Aster-0.11.0-QuickStart.html)　·　[校验表](https://github.com/SFGFDSD/Aster/releases/download/v0.11.0/Aster-0.11.0-SHA256SUMS)　·　[发行页](https://github.com/SFGFDSD/Aster/releases/tag/v0.11.0)　·　[工坊书架](https://github.com/SFGFDSD/Aster-Workshop)
 
 **独立新装**　[第一次开机](START-HERE.md) · [变化](docs/CHANGES.md) · [实测记录](docs/RESULTS.md) · [构建](docs/BUILD.md) · [回退](docs/TRANSFER.md)
 
