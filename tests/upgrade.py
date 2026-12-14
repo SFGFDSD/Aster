@@ -32,7 +32,7 @@ def procedure(old, img, w, base08=None):
     execute("migrate", old, img, w / "converted", *opts)
     before = json.loads((w / "plan/plan.json").read_bytes())
     after = json.loads((w / "converted/manifest.json").read_bytes())
-    product = w / "converted/Aster-0.10.0.vdi"
+    product = w / "converted/Aster-0.10.1.vdi"
     s = inspect(old)[2]
     v = inspect(product)[2]
     require(

@@ -24,7 +24,7 @@ def setup(image, d):
         [sys.executable, R / "tools/transfer.py", "import", image, d / "input", f], check=True
     )
     require((d / "input/OK").exists() and original == sha(image), "input VM")
-    return d / "input/Aster-0.10.0.vdi"
+    return d / "input/Aster-0.10.1.vdi"
 
 
 def snap(u, key, delay=0.55):

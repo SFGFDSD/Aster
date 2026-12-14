@@ -63,7 +63,7 @@ def run(image, indexed, out, ram, pace):
         and receipt["base_sha256"] == clean,
         "plan, receipt or input mismatch",
     )
-    rebuilt = out / "machine/Aster-0.10.0.vdi"
+    rebuilt = out / "machine/Aster-0.10.1.vdi"
     dst = inspect(rebuilt)[2]
     require(
         src.files == dst.files

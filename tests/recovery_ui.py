@@ -156,7 +156,7 @@ def run(image, d, ram, pace):
         and len(plan["entries"]) == 57,
         "wrong plan",
     )
-    p = dest / "Aster-0.10.0.vdi"
+    p = dest / "Aster-0.10.1.vdi"
     s = inspect(p)[2]
     require(s.files == older.files and s.attrs == older.attrs, "recovery differs")
     t = inspect(boot(p, d / "restored", ram, pace, "rebuilt"))[2]

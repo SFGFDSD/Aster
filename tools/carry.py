@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """A small, optional second delivery route for a bandwidth-limited connection.
 
-The input is the exact UNBOOTED distribution VDI named by the kit (dev.2
-or 0.8), never a personal volume or a saved machine.
-This is NOT migration. Reassemble byte-identical pristine 0.10 files into a new
+The input is the exact UNBOOTED distribution VDI named by the kit
+(0.10.0, dev.2 or 0.8), never a personal volume or a saved machine.
+This is NOT migration. Reassemble byte-identical pristine 0.10.1 files into a new
 folder. Always compare the .xz and output hashes with the release manifest.
 No 7-Zip or QEMU required once the original VDI has been extracted.
 """
@@ -12,6 +12,7 @@ from pathlib import Path
 import argparse, hashlib, lzma, os, struct, sys
 
 BASES = {
+    "0.10.0": "c2c24c74e22cc8052d4d55c5f4e5408751d2f024ffac367924ddc1a624f74d77",
     "0.9.0-dev.2": "5c1cff895ed72907b375b38e08705a0aa75369dad02691bae3941d840ad3aaf5",
     "0.8": "f52ea6d1031cbbbd65ebb5f333d9c94f8ecf7a00469f1fecce12b650083a7d02",
 }
@@ -124,7 +125,7 @@ def decode(src, kit, dest):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("original", type=Path, help="unmodified distribution VDI (dev.2 or 0.8)")
+    ap.add_argument("original", type=Path, help="unmodified distribution VDI (0.10.0, dev.2 or 0.8)")
     ap.add_argument("kit", type=Path, help=".xz rebuild kit")
     ap.add_argument(
         "directory", type=Path, help="NEW folder (or the clean release folder with --pack)"
@@ -138,7 +139,7 @@ def main():
     with args.original.open("rb") as src:
         check(
             digest(src).hex() in BASES.values(),
-            "wrong base: extract a fresh dev.2 or 0.8 distribution; do not use an installed VM",
+            "wrong base: extract a fresh 0.10.0, dev.2 or 0.8 distribution; do not use an installed VM",
         )
         if args.pack:
             encode(src, args.directory, args.kit)

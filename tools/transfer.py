@@ -30,12 +30,13 @@ INBOX = DOCS + b"Inbox"
 OUTBOX = DOCS + b"Outbox"
 BASE = Path(__file__).resolve().parent
 # Deliberately narrow bridges. Same checked PrismFS v2, application identities
-# and Prefs v905. Neither a format tag nor an arbitrary --system can add a bridge.
+# and a v905 preferences reader. Neither a format tag nor an arbitrary --system can add a bridge.
 DEV1 = "583e1b0416f74310e46d24c5e8bae12755a1c727ead03a8b59a3ecb9577169ce"
 DEV2 = "602614ef99e867b8ebdf5ca2df0271da7175cdc2c8e68a74217fd9e648622b6b"
 
-FOLD = "9f9952c3e58b92fbc0fea00e125e1df0937be84f113f128869eb06813e9ebca3"
-UPGRADES = {"upgrade-dev1": DEV1, "upgrade-dev2": DEV2}
+FOLD_100 = "9f9952c3e58b92fbc0fea00e125e1df0937be84f113f128869eb06813e9ebca3"
+FOLD = "6ce90b0ee52dfcecd429b20e28d3ab6fe9701f8832155913477078f4b5a02b13"
+UPGRADES = {"upgrade-dev1": DEV1, "upgrade-dev2": DEV2, "upgrade-0.10.0": FOLD_100}
 
 
 def filehash(path):
@@ -410,8 +411,8 @@ def make_vm(args):
     oldhash = filehash(source)
     targethash = filehash(target) if migrate else oldhash
     tag, base, s, system, bad = inspect(target, empty_ok=True)
-    check(tag == b"ASTERFS3", "target must be an Aster 0.10 VDI")
-    check(system not in UPGRADES.values(), "do not mix a 0.9 target with 0.10 tools")
+    check(tag == b"ASTERFS3", "target must be an Aster 0.10.1 VDI")
+    check(system not in UPGRADES.values(), "use 0.10.1 as target; older releases are sources only")
     with target.open("rb") as f:
         d = Disk(f)
         check(
@@ -425,11 +426,11 @@ def make_vm(args):
     notes = {}
     checked = True
     if migrate:
-        check(not s.files and not s.generation, "migration needs unbooted 0.10 target")
+        check(not s.files and not s.generation, "migration needs unbooted 0.10.1 target")
         is_old = args.operation == "migrate"
         upgrade = UPGRADES.get(args.operation)
         if upgrade:
-            check(system == FOLD and not bad, "expected an unbooted 0.10.0 release target")
+            check(system == FOLD and not bad, "expected an unbooted 0.10.1 release target")
             check(not args.recover and not args.legacy, "no recovery override for upgrades")
         otag, _, old, old_system, bad = inspect(source, args.recover, args.legacy, is_old)
         check(otag == (b"ASTERFS2" if is_old else b"ASTERFS3"), "wrong source disk format")
@@ -522,7 +523,7 @@ def make_vm(args):
             )
             return
         partial = out / "new.vdi.part"
-        img = out / "Aster-0.10.0.vdi"
+        img = out / "Aster-0.10.1.vdi"
         vm = img.with_suffix(".vbox")
         with target.open("rb") as f, partial.open("xb") as g:
             shutil.copyfileobj(f, g, 1 << 20)
@@ -633,7 +634,7 @@ def main():
             p.add_argument(
                 "--source-system", type=Path, help="trusted fixed sectors digest of the original"
             )
-            p.add_argument("clean", type=Path, help="unbooted 0.10 VDI")
+            p.add_argument("clean", type=Path, help="unbooted 0.10.1 VDI")
         p.add_argument("out", type=Path, help="NEW output directory; never an existing directory")
         if name == "import":
             p.add_argument("items", nargs="+", type=Path, help="copy to Inbox")
@@ -646,7 +647,7 @@ def main():
             p.add_argument(
                 "--plan", action="store_true", help="only write a preflight manifest, no VM"
             )
-            p.add_argument("--system", type=Path, help="trusted 0.10 SYSTEM.id")
+            p.add_argument("--system", type=Path, help="trusted 0.10.1 SYSTEM.id")
         if name == "export":
             p.add_argument("--all", action="store_true", help="include hidden and private records")
     a = api.parse_args()

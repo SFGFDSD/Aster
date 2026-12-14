@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T02/T12/T13: dev.1/dev.2 -> 0.10.0, isolated test fixture only.
+"""T02/T12/T13: dev.1/dev.2 -> 0.10.1, isolated test fixture only.
 Use the synthetic write/test.vdi from the previous release's echo.py.
 NEVER point this guest-driving test at an actual personal disk.
 """
@@ -52,7 +52,7 @@ def run(source, image, out, ram, pace):
         "unexpected output",
     )
     require(not list((out / "plan").glob("*.vdi")), "plan wrote a disk")
-    p = out / "new/Aster-0.10.0.vdi"
+    p = out / "new/Aster-0.10.1.vdi"
     _, _, t, system, _ = inspect(p)
     require(
         system == FOLD
