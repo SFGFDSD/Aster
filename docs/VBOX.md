@@ -40,7 +40,7 @@ VirtualBox 版本 / 执行引擎：               VM 包 SHA-256：
 主屏物理尺寸 / Windows DPI / VBox 缩放因子 / 主机键：
 自动调整开启，拖至非标准尺寸：             进入全屏、退出时的客体分辨率：
 1080p / 1440p / Ctrl+Alt+0 / 恢复跟随：   窗口最大化、贴靠和网页尺寸记录：
-进出/黑箭头可见/尖端与点击/四角/滚轮：                   键盘是否另有捕获：
+进出/黑箭头可见/尖端与点击/四角/滚轮：      键盘是否另有捕获：
 仅在测试机：文字默认关/开启后冷启互贴/主机禁用/关闭后冷启：
 普通页和应用各自的 Pair.txt 及单张对照，取消是否未传：
 默认 NAT：DHCP、受控网站、错误证书、断线/再接：
@@ -62,7 +62,7 @@ F4 与 F8 分开测。要验证连续播放，按宿主秒表每隔几秒记画�
 
 - 取经核验的**完整 VM 包**，不登记基准，另复制到新的可写临时目录。未登记前再次校验整盘和 `.vbox`、清洁状态和配置。用完全独立的用户环境，设置 `VBOX_USER_HOME` 为临时工作目录的绝对路径下的 `config`，在当前目录工作，确认 `VBoxManage list vms` 为空、无外接卷、无运行中的机器。不要复用任何宿主清单、VirtualBox 服务或个人配置。
 - 对试验副本 `VBoxManage registervm "$PWD/Aster.vbox"`，保留 `VBoxManage showvminfo "Aster 0.10.1"` 和 `VBoxManage showmediuminfo disk "$PWD/Aster.vdi"`。此时应是默认设置。核对 IDE 连接路径、容量和 UUID。登记可能改写**副本**的 XML。只做登记检查的，到此即可 `VBoxManage unregistervm "Aster 0.10.1"`，不带删除参数。
-- 只为本实验，将登记的试验副本临时改为 `--vm-execution-engine=recompiler --audio-driver=null --memory=992 --uart-mode1=file "$PWD/com1.log"`，保留第二份信息。CPU 限制仍为 100%，未指定时钟降速。注意这既非硬件加速，也没有声音可听。文件名、改动和复位情况必须记录。
+- 只为本实验，将登记的试验副本临时改为 `--vm-execution-engine=recompiler --audio-driver=null --memory=992 --uart-mode1=file "$PWD/com1.log" --cable-connected1=off`，保留第二份信息。CPU 限制仍为 100%，未指定时钟降速。注意这既非硬件加速，也没有声音可听。文件名、改动和复位情况必须记录。
 - `tests/vbox_probe.c` 是独立的宿主测试源码，不是客体组件。参考环境为 Linux amd64、VirtualBox 7.2.22 及同版 SDK；需自行按许可准备匹配版本的 `VBoxCAPIGlue.c`、`include`、`glue`、`../xpcom/include` 与 `VBoxRT`。用普通 C 编译器链接 `VBoxRT` 和 `dl`，只在受支持的私有测试运行时布局里加载，**不要改系统安装目录或给程序提权**。探针要求 `--boot-disposable-copy`、上述私有目录、当前 XML 的登记路径、992 MiB 与重编译器，不能代替启动前的整盘哈希检查。超时会强关试验副本，记失败；不得用个人数据。
 - 探针等待 COM1 就绪后依次抓桌面、发送 F9/F2、F1、F6、F12、相对鼠标和回车，尝试通过客体菜单关机。取图名只是期望，需核对真实画面、`S5 request, forced=0`、`PoweredOff` 及关机副本的卷。最后只移除试验机登记，不删除文件；复核未登记基准。此方法不验扬声器、真实网页或默认配置运行性能。
 

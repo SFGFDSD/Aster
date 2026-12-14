@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build the 0.10.1 VM, exchange tools or optional upstream depot from a clean Source
-checkout. Not an uploader. VM mode accepts ONLY the pinned unbooted 0.10 pair
+checkout. Not an uploader. VM mode accepts ONLY the pinned unbooted 0.10.1 pair
 (including the output of carry.py). Never recursively package a VM directory.
 Transfer mode uses Pillow to generate a known, non-private test project.
 """

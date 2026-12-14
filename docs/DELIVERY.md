@@ -2,7 +2,7 @@
 
 ## 文件与角色
 
-从 [v0.10.1 发行页](https://github.com/SFGFDSD/Aster/releases/tag/v0.10.1) 取同一版文件。附件下文略去 `Aster-0.10.1-` 前缀。GitHub 自动生成的两份源代码压缩包**不是**可启动整机。
+从 [v0.10.1 发行页](https://github.com/SFGFDSD/Aster/releases/tag/v0.10.1) 取同一版文件。共 8 件，附件下文略去 `Aster-0.10.1-` 前缀。GitHub 自动生成的两份源代码压缩包**不是**可启动整机。
 
 | 附件 | 用法 |
 |---|---|
@@ -51,7 +51,7 @@ git fsck --full
 
 [BUILD.md](BUILD.md) 的 `from08` 只从核验过的 0.8 原始空盘重用第三方运行环境和指定资源，重编 0.10 的内核与桌面。不要拿数据迁移工具代替编译。源码组装路线另列。不同编译器的结果未必逐字节相同。即使逻辑盘完全相同，虚拟盘和机器 UUID 仍是新生成的。
 
-以下只用于**再打包已经钉住的参考盘**；工具拒绝另一份 UUID 不同的构建。不要改掉检查来冒充本次结果。要切换参考盘就另开工作目录、重新验收和记录指纹。`O` 为新建空目录。
+以下只用于**再打包已经钉住的 0.10.1 参考盘**；工具拒绝另一份 UUID 不同的构建。不要改掉检查来冒充本次结果。要切换参考盘就另开工作目录、重新验收和记录指纹。`O` 为新建空目录。
 
 ```bash
 O=$(mktemp -d /var/tmp/aster10-pack.XXXXXXXX)
@@ -61,7 +61,7 @@ python3 tools/carry.py /lab/Aster-0.10.0/Aster.vdi "$O/Aster-0.10.1-From-0.10.0.
 python3 tools/carry.py /lab/Aster-0.10.0/Aster.vdi "$O/Aster-0.10.1-From-0.10.0.xz" "$O/rebuilt"
 cmp "$C/Aster.vdi" "$O/rebuilt/Aster.vdi"
 cmp "$C/Aster.vbox" "$O/rebuilt/Aster.vbox"
-# 另有受信的完整对应源档时才做：
+# 可选，本版没有重复上传这个 TAR。用于校验内容时与 0.10.0 的 TAR 比较：
 python3 tools/package.py sources /lab/Upstream/sources "$O"
 ```
 
