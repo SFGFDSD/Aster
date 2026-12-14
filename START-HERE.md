@@ -1,6 +1,8 @@
 # 第一次使用 Aster 0.11.0
 
-如果手里只有源码，就还没有可开机的虚拟机。选择本次交接的 **`Aster-0.11.0-VirtualBox.7z`**。这是一台新机，不需要先装 Aster 旧版。
+**[下载 Aster-0.11.0-VirtualBox.7z](https://github.com/SFGFDSD/Aster/releases/download/v0.11.0/Aster-0.11.0-VirtualBox.7z)**　·　[校验表](https://github.com/SFGFDSD/Aster/releases/download/v0.11.0/Aster-0.11.0-SHA256SUMS)　·　[离线图文手册](https://github.com/SFGFDSD/Aster/releases/download/v0.11.0/Aster-0.11.0-QuickStart.html)
+
+只需上面的整机 7z，GitHub 自动生成的源代码 ZIP 不能启动。这是一台新机，不需要先装 Aster 旧版。
 
 ## 先留退路
 
@@ -23,6 +25,6 @@ Get-FileHash -Algorithm SHA256 -LiteralPath '.\Aster-0.11.0-VirtualBox.7z'
 - **看不清或指针对不上**：先设主机缩放因子 100%，Ctrl+Alt+D 看实际像素，Ctrl+Alt+0 固定回 1280×800。[分辨率、指针、多选与共享](docs/FOLD.md)
 - **回到旧机**：先正常关闭新机、备份。不要删除原盘。重新启动保留的旧机目录。新机内重要文件须另行导出；不要把个人卷按偏移拼接。[离线交换与恢复](docs/TRANSFER.md)
 
-这是本地开发候选。未启用 WebKit 进程沙箱。不要使用敏感信息、真实账号或唯一副本。若出现已确认资料丢失、误删、损坏或可重复的整机卡死，停止使用，保留现场与上一份可还原副本，先离线核对。
+本版建议只在隔离副本试用。未启用 WebKit 进程沙箱。不要使用敏感信息、真实账号或唯一副本。若出现已确认资料丢失、误删、损坏或可重复的整机卡死，停止使用，保留现场与上一份可还原副本，先离线核对。
 
 [开机卡](docs/START.txt) · [本次变化](docs/CHANGES.md) · [分项结果](docs/RESULTS.md) · [手册](docs/GUIDE.md) · [开发者校验](docs/DELIVERY.md)
