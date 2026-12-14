@@ -159,7 +159,7 @@ static int program(int w, int h) {
     set_dispi(6, w);
     set_dispi(8, 0);
     set_dispi(9, 0);
-    set_dispi(4, 0x41); /* enable, linear, clear scan-out */
+    set_dispi(4, 0xc1); /* enable, linear, preserve visible pixels */
     return (dispi(4) & 1) && dispi(1) == w && dispi(2) == h && dispi(3) == 32 && dispi(6) == w &&
            dispi(7) >= h;
 }
@@ -254,6 +254,25 @@ static void queue(Event e) {
         er = (er + 1) & 255;
     wake();
 }
+/* Keep the last cursor-free frame visible through the first re-layout.
+ * Do not stretch glyphs. Copy in the safe direction for overlapping strides;
+ * a row scratch keeps near-equal sizes linear even on a software CPU. */
+static void retain_view(int w, int h) {
+    static u32 row[MODE_MAX_W] AL(64);
+    int old = hw.width, rows = min(h, hw.height), keep = min(w, old);
+    if (w != old) {
+        if (w > old)
+            memset(row + keep, 0x14, (w - keep) * 4);
+        for (int j = 0; j < rows; j++) {
+            int y = w > old ? rows - j - 1 : j;
+            memcpy(row, shadow + old * y, keep * 4);
+            memcpy(shadow + w * y, row, w * 4);
+        }
+    }
+    if (h > rows)
+        memset(shadow + w * rows, 0x14, w * (h - rows) * 4);
+    memcpy(fb, shadow, w * h * 4);
+}
 static int resolution(u64 w, u64 h) {
     if (!(bridge.flags & LINK_MODE))
         return -ENODEV;
@@ -266,18 +285,28 @@ static int resolution(u64 w, u64 h) {
     if (hw.buttons || has_event())
         return -EAGAIN;
     pointer(0);
+    /* Never expose an earlier larger frame when VRAM clear is suppressed. */
+    u64 old = (u64)hw.width * hw.height;
+    if (w * h > old)
+        memset(fb + old, 0x14, (w * h - old) * 4);
     if (!program(w, h)) {
         int restored = program(hw.width, hw.height);
         logk("[scan] rejected %ux%u restore=%d\n", (u32)w, (u32)h, restored);
         force_frame = 1;
         if (!restored)
             bridge.flags &= ~(LINK_MODE | LINK_FIT);
+        else {
+            retain_view(hw.width, hw.height);
+            pointer(1);
+        }
         return -EIO;
     }
+    retain_view(w, h);
     hw.x = hw.x * w / hw.width;
     hw.y = hw.y * h / hw.height;
     pitch = hw.width = w;
     hw.height = h;
+    pointer(1);
     force_frame = 1; /* never compare against pixels from the old geometry */
     logk("[scan] applied %dx%d XRGB stride=%d\n", hw.width, hw.height, pitch);
     return 0;

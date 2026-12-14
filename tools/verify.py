@@ -212,6 +212,12 @@ def inspect(img, clean=False, destination=None, vm=None, system=None):
                     check(hashlib.sha256(read("/system/browse/" + asset, 24 << 20)).hexdigest() == digest, asset)
                 for item in ("content_rules.py", "compile_rules.c", "2_optimized.txt.xz", "224.txt.xz"):
                     check(entry("/system/browse/source/" + item)[1] > 1000, item)
+                for name, length, sha in (
+                    ("Inlet-1x.bgrx", 4096000, "58940c2d5a78900f34c3c0bbfd754ece9f62121fdfdd8612c27f11bbbf129876"),
+                    ("Inlet-2x.bgrx", 16384000, "b5cecafc87c362efc314808315f6690860dac90d07f0bb40289709a3f145f683"),
+                ):
+                    rgb = read("/system/media/" + name, length)
+                    check(len(rgb) == length and hashlib.sha256(rgb).hexdigest() == sha, name)
                 for wallpaper in (
                     "Inlet-1x",
                     "Inlet-2x",

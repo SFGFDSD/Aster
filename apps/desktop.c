@@ -88,12 +88,13 @@ void edit_field(Editor *e, int x, int y, int w, int h, int a, int k, const char 
  * native-size backdrop. No logical size enters the wallpaper transform. */
 static int paper_id = -1, cached_fit = -1, cached_w, cached_h;
 static char paper_path[512];
-static const char *paper_for_output(void) {
+static unsigned paper_generation;
+static const char *paper_for_output(int width, int height) {
     if (cfg.wall == 6)
         return cfg.custom;
     if (cfg.wall)
         return wallfiles[cfg.wall];
-    double sx = hw.width / 1280., sy = hw.height / 800.;
+    double sx = width / 1280., sy = height / 800.;
     double level = cfg.fit ? MIN(sx, sy) : MAX(sx, sy);
     if (level <= 1 || hw.ram_free < 88)
         return MEDIA "/Inlet-1x.png";
@@ -101,17 +102,89 @@ static const char *paper_for_output(void) {
         return MEDIA "/Inlet-2x.png";
     return wallfiles[0];
 }
+/* Only these two read-only, hash-checked layers have native caches. Decode
+ * the matching PNG on a short read. Never consider sidecars for user files. */
+static cairo_surface_t *native_layer(const char *file) {
+    int level = EQ(file, MEDIA "/Inlet-1x.png") ? 1 : EQ(file, MEDIA "/Inlet-2x.png") ? 2 : 0;
+    if (!level)
+        return NULL;
+    char path[96];
+    FMT(path, MEDIA "/Inlet-%dx.bgrx", level);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return NULL;
+    int w = 1280 * level, h = 800 * level;
+    size_t count = (size_t)w * h * 4, got = 0;
+    struct stat st;
+    cairo_surface_t *im = NULL;
+    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size == (off_t)count) {
+        im = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+        if (!cairo_surface_status(im) && cairo_image_surface_get_stride(im) == w * 4) {
+            cairo_surface_flush(im);
+            unsigned char *p = cairo_image_surface_get_data(im);
+            while (got < count) {
+                ssize_t n = read(fd, p + got, MIN(count - got, 65536u));
+                if (n < 0 && errno == EINTR)
+                    continue;
+                if (n <= 0)
+                    break;
+                got += n;
+            }
+        }
+    }
+    close(fd);
+    if (got != count)
+        g_clear_pointer(&im, cairo_surface_destroy);
+    else {
+        cairo_surface_mark_dirty(im);
+        fprintf(stderr, "[wall] native cache=%dx%d bytes=%zu\n", w, h, got);
+    }
+    return im;
+}
 static cairo_surface_t *paper_read(const char *file, int personal) {
-    /* Only packaged immutable PNGs go directly through Cairo. User images
-     * still take the bounded loader, with the same byte and pixel limits. */
-    cairo_surface_t *s = personal ? load_image(file, 2048) : cairo_image_surface_create_from_png(file);
+    cairo_surface_t *s = personal ? load_image(file, 2048) : native_layer(file);
+    if (!personal && !s)
+        s = cairo_image_surface_create_from_png(file);
     if (s && cairo_surface_status(s))
         g_clear_pointer(&s, cairo_surface_destroy);
     return s;
 }
+/* No references to the desktop, settings or GTK here. All transforms are
+ * defined in native pixels, independent of the logical density. */
+static int raster(cairo_surface_t *dest, cairo_surface_t *src, int fit, const char *label, int reload,
+                  gint64 start) {
+    int width = cairo_image_surface_get_width(dest), height = cairo_image_surface_get_height(dest);
+    cairo_t *b = cairo_create(dest);
+    cairo_set_source_rgb(b, 0x10 / 255., 0x22 / 255., 0x34 / 255.);
+    cairo_paint(b);
+    if (src) {
+        int iw = cairo_image_surface_get_width(src), ih = cairo_image_surface_get_height(src);
+        double sx = (double)width / iw, sy = (double)height / ih;
+        double f = fit ? MIN(sx, sy) : MAX(sx, sy);
+        int w = MAX(1, (int)lround(iw * f)), h = MAX(1, (int)lround(ih * f));
+        cairo_translate(b, (width - w) / 2, (height - h) / 2);
+        cairo_rectangle(b, 0, 0, w, h);
+        cairo_clip(b);
+        cairo_scale(b, (double)w / iw, (double)h / ih);
+        cairo_set_source_surface(b, src, 0, 0);
+        cairo_pattern_set_extend(cairo_get_source(b), CAIRO_EXTEND_PAD);
+        /* The two native layers have already been low-pass filtered. Avoid
+         * a second wide convolution for small non-integral window changes. */
+        int native = EQ(label, "Inlet-1x.png") || EQ(label, "Inlet-2x.png");
+        cairo_pattern_set_filter(cairo_get_source(b),
+                                 native && f >= .5 ? CAIRO_FILTER_BILINEAR : CAIRO_FILTER_GOOD);
+        cairo_paint(b);
+        fprintf(stderr, "[wall] %s decoded=%dx%d projection=%dx%d native=%dx%d fit=%d read=%d ms=%ld\n",
+                label, iw, ih, w, h, width, height, fit, reload,
+                (long)((g_get_monotonic_time() - start) / 1000));
+    }
+    int ok = !cairo_status(b) && !cairo_surface_status(dest) && src;
+    cairo_destroy(b);
+    return ok;
+}
 static void project_wall(int force) {
-    const char *file = paper_for_output();
     int width = hw.width, height = hw.height;
+    const char *file = paper_for_output(width, height);
     int reload = !wallpaper || cfg.wall != paper_id || !EQ(file, paper_path) || (force && cfg.wall == 6);
     if (!reload && cfg.fit == cached_fit && cached_w == width && cached_h == height)
         return;
@@ -131,27 +204,8 @@ static void project_wall(int force) {
     cached_fit = cfg.fit;
     cached_w = width;
     cached_h = height;
-    cairo_t *b = cairo_create(background);
-    cairo_set_source_rgb(b, 0x10 / 255., 0x22 / 255., 0x34 / 255.);
-    cairo_paint(b);
-    if (wallpaper) {
-        int iw = cairo_image_surface_get_width(wallpaper), ih = cairo_image_surface_get_height(wallpaper);
-        double sx = (double)width / iw, sy = (double)height / ih;
-        double f = cfg.fit ? MIN(sx, sy) : MAX(sx, sy);
-        int w = MAX(1, (int)lround(iw * f)), h = MAX(1, (int)lround(ih * f));
-        cairo_translate(b, (width - w) / 2, (height - h) / 2);
-        cairo_rectangle(b, 0, 0, w, h);
-        cairo_clip(b);
-        cairo_scale(b, (double)w / iw, (double)h / ih);
-        cairo_set_source_surface(b, wallpaper, 0, 0);
-        cairo_pattern_set_extend(cairo_get_source(b), CAIRO_EXTEND_PAD);
-        cairo_pattern_set_filter(cairo_get_source(b), CAIRO_FILTER_GOOD);
-        cairo_paint(b);
-        fprintf(stderr, "[wall] %s decoded=%dx%d projection=%dx%d native=%dx%d fit=%d read=%d ms=%ld\n",
-                cfg.wall == 6 ? "custom" : base(file), iw, ih, w, h, width, height, cfg.fit, reload,
-                (long)((g_get_monotonic_time() - start) / 1000));
-    }
-    cairo_destroy(b);
+    paper_generation++;
+    raster(background, wallpaper, cfg.fit, cfg.wall == 6 ? "custom" : base(file), reload, start);
     dirty = 1;
 }
 void update_wall(void) {
@@ -199,7 +253,8 @@ static void reflow(int reload) {
         if (webwin(i))
             web_size(i);
     }
-    project_wall(reload && cfg.wall == 6);
+    if (reload >= 0)
+        project_wall(reload && cfg.wall == 6);
     dirty = 1;
 }
 void set_scale(void) {
@@ -1491,44 +1546,134 @@ static void keyboard(Event *e) {
     if (sym)
         key_to_field(sym, code);
 }
-/* Allocate the next canvas before committing the new scan-out mode. Never
- * destroy live application surfaces to discover that a change is impossible.
- * Returns -1 for deferred, 0 for rejected, 1 for committed. */
+/* A resize has a prepare phase and a short commit, not a black interval
+ * during bitmap decode. Use a single worker, even during rapid WM drags.
+ * UI thread owns the job and the reference to any old immutable pixels.
+ * The worker owns a separate Cairo object and never enters GTK or changes
+ * live state. A newer hint, changed source or gesture defers the commit. */
+typedef struct {
+    int w, h, fit, id, reload, done, ready;
+    unsigned generation;
+    gint64 start;
+    GThread *worker;
+    char path[512];
+    cairo_surface_t *owner, *src, *canvas;
+} FutureMode;
+static FutureMode *next_mode;
+static gpointer prepare_mode(gpointer arg) {
+    FutureMode *m = arg;
+    if (m->reload)
+        m->src = paper_read(m->path, 0);
+    gint64 read = g_get_monotonic_time();
+    if (m->src && !cairo_surface_status(m->src)) {
+        m->canvas = cairo_image_surface_create(CAIRO_FORMAT_RGB24, m->w, m->h);
+        if (!cairo_surface_status(m->canvas))
+            m->ready =
+                raster(m->canvas, m->src, m->fit, m->id == 6 ? "custom" : base(m->path), m->reload, m->start);
+    }
+    fprintf(stderr, "[stage] %dx%d read_ms=%ld paint_ms=%ld ready=%d\n", m->w, m->h,
+            (long)((read - m->start) / 1000), (long)((g_get_monotonic_time() - read) / 1000), m->ready);
+    g_atomic_int_set(&m->done, 1);
+    return NULL;
+}
+static void release_mode(void) {
+    FutureMode *m = next_mode;
+    if (m->worker)
+        g_thread_join(m->worker);
+    g_clear_pointer(&m->canvas, cairo_surface_destroy);
+    g_clear_pointer(&m->src, cairo_surface_destroy);
+    g_clear_pointer(&m->owner, cairo_surface_destroy);
+    g_free(m);
+    next_mode = NULL;
+}
+void desktop_cancel_mode(void) {
+    if (next_mode && g_atomic_int_get(&next_mode->done))
+        release_mode();
+}
+static int mode_failed(void) {
+    release_mode();
+    toast("未能切换显示模式 · 保留原尺寸");
+    return 0;
+}
+/* Returns -1 for deferred, 0 for rejected, 1 for committed. */
 int desktop_mode(int w, int h) {
     if (w == hw.width && h == hw.height)
         return 1;
     if (buttons || hw.buttons || dragging || heldweb >= 0 || down.a || web_input_wait())
         return -1;
-    if (w * h > hw.width * hw.height && hw.ram_free < 56 + (w * h * 22 >> 20)) {
-        toast("内存余量不足 · 请关闭不用的窗口再调高分辨率");
-        return 0;
+    FutureMode *m = next_mode;
+    if (!m) {
+        if (w * h > hw.width * hw.height && hw.ram_free < 56 + (w * h * 22 >> 20)) {
+            toast("内存余量不足 · 请关闭不用的窗口再调高分辨率");
+            return 0;
+        }
+        next_mode = m = g_new0(FutureMode, 1);
+        m->w = w;
+        m->h = h;
+        m->fit = cfg.fit;
+        m->id = cfg.wall;
+        m->generation = paper_generation;
+        m->start = g_get_monotonic_time();
+        const char *file = paper_for_output(w, h);
+        STR(m->path, file);
+        m->reload = !wallpaper || cfg.wall != paper_id || !EQ(file, paper_path);
+        if (m->reload) {
+            if (cfg.wall == 6) /* personal files are opened on the UI thread only */
+                return mode_failed();
+        } else {
+            m->owner = cairo_surface_reference(wallpaper);
+            cairo_surface_flush(wallpaper);
+            m->src = cairo_image_surface_create_for_data(
+                cairo_image_surface_get_data(wallpaper), cairo_image_surface_get_format(wallpaper),
+                cairo_image_surface_get_width(wallpaper), cairo_image_surface_get_height(wallpaper),
+                cairo_image_surface_get_stride(wallpaper));
+        }
+        fprintf(stderr, "[stage] preparing %dx%d, keeping %dx%d live\n", w, h, hw.width, hw.height);
+        m->worker = g_thread_try_new("wall", prepare_mode, m, NULL);
+        return m->worker ? -1 : mode_failed();
     }
+    if (!g_atomic_int_get(&m->done))
+        return -1;
+    if (w != m->w || h != m->h || m->id != cfg.wall || m->fit != cfg.fit ||
+        paper_generation != m->generation) {
+        fprintf(stderr, "[stage] dropped stale %dx%d\n", m->w, m->h);
+        release_mode();
+        return -1;
+    }
+    if (!m->ready || hw.ram_free < 24 + ((w * h * 4) >> 20))
+        return mode_failed();
     cairo_surface_t *a = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
-    cairo_surface_t *b = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
     cairo_t *c = cairo_create(a);
-    int ready = !cairo_surface_status(a) && !cairo_surface_status(b) && !cairo_status(c);
+    int ready = !cairo_surface_status(a) && !cairo_status(c);
     if (!ready || syscall(AS_RESOLUTION, w, h)) {
         int again = ready && errno == EAGAIN;
         cairo_destroy(c);
         cairo_surface_destroy(a);
-        cairo_surface_destroy(b);
-        if (!again)
-            toast("未能切换显示模式 · 保留原尺寸");
-        return again ? -1 : 0;
+        return again ? -1 : mode_failed();
     }
     cairo_destroy(cr);
     cairo_surface_destroy(screen);
     cairo_surface_destroy(background);
     screen = a;
-    background = b;
-    cached_w = cached_h = 0;
     cr = c;
+    background = g_steal_pointer(&m->canvas);
+    if (m->reload) {
+        g_clear_pointer(&wallpaper, cairo_surface_destroy);
+        wallpaper = g_steal_pointer(&m->src);
+        STR(paper_path, m->path);
+        paper_id = m->id;
+    }
+    cached_fit = m->fit;
+    cached_w = w;
+    cached_h = h;
+    paper_generation++;
+    release_mode();
     syscall(AS_QUERY, &hw, sizeof hw, ASTER_INFO_VERSION);
     tip = peek = hoverpeek = snap = hint_at = 0;
     over = -1;
     if (menu && !dlg.action)
         dismiss();
-    reflow(0);
+    reflow(-1); /* the new native projection has already been committed */
     fprintf(stderr, "[desk] native=%dx%d logical=%dx%d\n", hw.width, hw.height, MW(), MH());
     return 1;
 }

@@ -47,7 +47,9 @@ static void follow(void) {
     schedule(w, h, 1);
 }
 void host_resize(void) {
-    if (pending && hw.uptime >= deadline && desktop_mode(next_w, next_h) >= 0)
+    if (!pending)
+        desktop_cancel_mode();
+    else if (hw.uptime >= deadline && desktop_mode(next_w, next_h) >= 0)
         pending = 0;
 }
 static void forget_copy(void) {

@@ -591,6 +591,7 @@ void host_poll(void);
 void host_disconnect(void);
 void host_resize(void);
 int desktop_mode(int, int);
+void desktop_cancel_mode(void);
 void host_copy_text(const char *);
 void host_web_copy(Tab *t);
 void host_web_reply(WebKitWebView *view);

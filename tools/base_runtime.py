@@ -53,6 +53,19 @@ def update(w):
     for art in (here / "artwork/source").glob("*.png"):
         shutil.copyfile(art, a / "media" / art.name)
 
+    # Immutable x86 scan-line caches, not a second resampling. The high
+    # resolution master and lossless PNG fallbacks remain in the image.
+    for scale in (1, 2):
+        name = a / "media" / f"Inlet-{scale}x.png"
+        with Image.open(name) as im:
+            if im.size != (1280 * scale, 800 * scale):
+                raise ValueError("wrong native layer")
+            rgb = im.convert("RGB")
+            data = rgb.tobytes("raw", "BGRX")
+            if Image.frombytes("RGB", rgb.size, data, "raw", "BGRX").tobytes() != rgb.tobytes():
+                raise ValueError("native layer differs from PNG")
+            name.with_suffix(".bgrx").write_bytes(data)
+
     (a / "previews").mkdir(exist_ok=True)
     for name in ["Inlet", "Sirocco", "Cobalt", "Pearl", "Moss", "Tide", "Bits", "Map", "Pop", "Orbit"]:
         with Image.open(a / "media" / (name + ".png")) as im:
