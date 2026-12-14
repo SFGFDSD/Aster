@@ -713,6 +713,7 @@ static void snapshot(GObject *o, GAsyncResult *res, gpointer arg) {
             if (t->seeded) {
                 webkit_user_content_manager_remove_all_scripts(
                     webkit_web_view_get_user_content_manager(t->view));
+                watch_menu(webkit_web_view_get_user_content_manager(t->view));
                 t->seeded = 0;
                 if (diagnostics)
                     fprintf(stderr, "[storage] app=%d restore acknowledged\n", sites[k].id);

@@ -303,6 +303,20 @@ void note_pointer(int extend, int context) {
     edit_move(&body, p, extend);
     offset_x = 0;
 }
+void note_double(void) {
+    if (editing != &body || !page)
+        return;
+    if (cfg.note_all) {
+        edit_all(&body);
+        return;
+    }
+    int i = 0;
+    /* Choose the grapheme under the pointer, not the adjacent caret stop. */
+    if (pango_layout_xy_to_index(page, (mx - windows[NOTES].x - 23) * PANGO_SCALE,
+                                 (my - top_y + scroll) * PANGO_SCALE, &i, NULL))
+        edit_move(&body, i, 0);
+    edit_segment(&body);
+}
 void note_act(int a, int k) {
     dirty = 1;
     if (a == N_ZOOM && kind(front()) == PHOTO) {
@@ -310,10 +324,7 @@ void note_act(int a, int k) {
         return;
     }
     if (a == N_WALL) {
-        STR(cfg.custom, photo_path);
-        cfg.wall = 6;
-        update_wall();
-        save_settings();
+        look_picture(photo_path);
         return;
     }
     if (a == N_NAME) {
@@ -523,6 +534,7 @@ void paint_notes(Win *w) {
     add_hit(N_BODY, 0, x + 14, y + 55, W - 28, b - y - 96);
     if (!page)
         page = pango_cairo_create_layout(cr);
+    type_layout(page);
     PangoFontDescription *font =
         pango_font_description_from_string(hexmode ? "DejaVu Sans Mono" : "DejaVu Sans, WenQuanYi Zen Hei");
     pango_font_description_set_absolute_size(font, (zoom + cfg.scale) * PANGO_SCALE);

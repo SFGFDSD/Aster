@@ -1,7 +1,7 @@
-Aster 0.10.0 · 对应源码归档 / Corresponding sources
+Aster 0.11.0 · 对应源码归档 / Corresponding sources
 
-这里只是配套依赖，不是可开机虚拟机。试机请找 Aster-0.10.0-VirtualBox.7z。
-请同时保留同版 Aster 源码： https://github.com/SFGFDSD/Aster 。
+这里只是配套依赖，不是可开机虚拟机。试机请找 Aster-0.11.0-VirtualBox.7z。
+请同时保留同版 Aster 源码： Aster-0.11.0-Source.zip 。
 
 sources/ 内每一项都按 archive.tsv 记录了名称、版本、字节数、来源和 SHA-256。
 109 组 Debian 源包含各自 .dsc 及组成文件，另有 Mesa softpipe 原件；

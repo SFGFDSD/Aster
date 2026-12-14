@@ -193,7 +193,66 @@ void favicon_changed(int k, const Site *old, int confirm) {
 }
 /* Direct installation from Files has no loaded document. Retry the first
  * time the actual entry opens; never ask a different origin on its behalf. */
+/* Browser art lives only in its tab. In particular private artwork is never
+ * copied to an app record, an on-disk database, or another tab. */
+static void tab_received(GObject *view, GAsyncResult *r, gpointer opaque) {
+    Request *job = opaque;
+    Tab *t = job->tab;
+    JSCValue *v = webkit_web_view_call_async_javascript_function_finish(WEBKIT_WEB_VIEW(view), r, NULL);
+    if (job->seq == t->seq && t->nav == job->nav && job->ticket == t->badge_ticket &&
+        t->view == WEBKIT_WEB_VIEW(view) && !t->home && !t->error && v && jsc_value_is_string(v)) {
+        char *s = jsc_value_to_string(v);
+        if (s && strlen(s) == 4 * ((BYTES + 2) / 3)) {
+            gsize n;
+            unsigned char *bytes = g_base64_decode(s, &n);
+            if (bytes && n == BYTES) {
+                Badge *b = g_new0(Badge, 1);
+                memcpy(b->rgba, bytes, n);
+                g_clear_pointer(&t->badge, cairo_surface_destroy);
+                t->badge = decode(b);
+                g_free(b);
+                if (diagnostics && !t->priv && t->badge)
+                    fprintf(stderr, "[icon] tab=%d 64x64 memory\n", t->seq);
+                dirty = 1;
+            }
+            g_free(bytes);
+        }
+        g_free(s);
+    }
+    g_clear_object(&v);
+    g_free(job);
+}
+void tab_badge(Tab *t, int x, int y, unsigned col) {
+    if (t->home)
+        logo(x, y, 17, col);
+    else if (t->loading)
+        glyph(21, x, y, col);
+    else if (t->badge && !t->error)
+        picture(t->badge, x - 8, y - 8, 16, 16, 1);
+    else {
+        ring(x + .5, y + .5, 7, 1.25, col, .95);
+        line(x - 6, y + .5, x + 7, y + .5, 1, col, .84);
+        for (int r = -1; r <= 1; r += 2) {
+            cairo_move_to(cr, x + .5, y - 6.5);
+            cairo_curve_to(cr, x + .5 + 4 * r, y - 4, x + .5 + 4 * r, y + 5, x + .5, y + 7.5);
+            color(col, .93);
+            cairo_set_line_width(cr, 1.1);
+            cairo_stroke(cr);
+        }
+    }
+    if (t->quiet || t->pinned) {
+        dot(x + 6, y + 6, 4, PANEL, 1);
+        dot(x + 6, y + 6, 2.5, t->quiet ? DANGER : ACCENT, 1);
+    }
+}
 void favicon_visit(Tab *t) {
+    if (t->view && t != &board && browser(t->owner) && !t->error && !t->home && t->has_document) {
+        Request *r = g_new(Request, 1);
+        *r = (Request){t, t->seq, t->nav, -1, ++t->badge_ticket};
+        webkit_web_view_call_async_javascript_function(t->view, collect, -1, NULL, "Aster.TabArtwork", NULL,
+                                                       NULL, tab_received, r);
+        return;
+    }
     int k = app_of(t);
     if (k < 0 || !sites[k].enabled || sites[k].glyph != APPICON || art[k].image || hw.fs_health ||
         !EQ(t->uri, sites[k].uri) || (dlg.action == SITE_OK && dlg.k == k))

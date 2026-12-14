@@ -149,8 +149,8 @@ int edit_index(PangoLayout *layout, int x, int y) {
  * No substring re-shaping, including at soft wraps and bidi boundaries. */
 void edit_show(PangoLayout *layout, Editor *e, int x, int y) {
     color(INK, 1);
-    cairo_move_to(cr, x, y);
-    pango_cairo_show_layout(cr, layout);
+    ink_origin(x, y);
+    ink_show(layout);
     if (editing != e || !edit_selected(e))
         return;
     int range[] = {sel_start(e), sel_end(e)};
@@ -162,8 +162,56 @@ void edit_show(PangoLayout *layout, Editor *e, int x, int y) {
     color(ACCENT, 1);
     cairo_paint(cr);
     color(CONTRAST, 1);
-    cairo_move_to(cr, x, y);
-    pango_cairo_show_layout(cr, layout);
+    ink_origin(x, y);
+    ink_show(layout);
     cairo_restore(cr);
     cairo_region_destroy(r);
+}
+
+/* Word boundaries for alphabetic text; a short contiguous Han/kana run
+ * is selected together. Never cut UTF-8, combining clusters or a ZWJ. */
+static int family(gunichar c) {
+    GUnicodeScript s = g_unichar_get_script(c);
+    if (s == G_UNICODE_SCRIPT_HAN || s == G_UNICODE_SCRIPT_KATAKANA || s == G_UNICODE_SCRIPT_HIRAGANA)
+        return 2;
+    if (c == '_' || g_unichar_isalnum(c))
+        return 1;
+    if (g_unichar_isspace(c) && c != '\n' && c != '\r')
+        return 3;
+    return 0;
+}
+void edit_segment(Editor *e) {
+    const char *s = e->value;
+    if (!*s)
+        return;
+    int n = g_utf8_strlen(s, -1);
+    PangoLogAttr *a = g_new0(PangoLogAttr, n + 1);
+    pango_get_log_attrs(s, -1, -1, pango_language_get_default(), a, n + 1);
+    gunichar *chars = g_utf8_to_ucs4_fast(s, -1, NULL);
+    int p = MIN(n - 1, (int)g_utf8_pointer_to_offset(s, s + e->cursor));
+    while (p > 0 && !a[p].is_cursor_position)
+        p--;
+    int cl = family(chars[p]), x = p, y = p + 1;
+    while (x > 0 && cl) {
+        int k = x - 1;
+        while (k > 0 && !a[k].is_cursor_position)
+            k--;
+        if (family(chars[k]) != cl)
+            break;
+        x = k;
+    }
+    while (y < n && (!a[y].is_cursor_position || (cl && family(chars[y]) == cl)))
+        y++;
+    if (cl == 2 && y - x > 16) {
+        x += ((p - x) / 8) * 8;
+        y = MIN(y, x + 8);
+        while (x > 0 && !a[x].is_cursor_position)
+            x--;
+        while (y < n && !a[y].is_cursor_position)
+            y++;
+    }
+    edit_move(e, g_utf8_offset_to_pointer(s, x) - s, 0);
+    edit_move(e, g_utf8_offset_to_pointer(s, y) - s, 1);
+    g_free(chars);
+    g_free(a);
 }

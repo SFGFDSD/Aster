@@ -8,7 +8,10 @@ Download downloads[DOWNLOAD_N];
 static int histchange, sessionchange, serial = 1, filereq, reqwin;
 static int booking = -1;
 static uint64_t nextsave;
+/* The entire origin list is one independently checked record. A leading
+ * '-' is an explicit deny; one-shot grants never enter this file. */
 static char grants[24][256];
+static int rules_locked;
 static int lastseen;
 /* A malformed file must not be replaced by a fresh list on the next close. */
 static int blocked;
@@ -114,30 +117,17 @@ void library_load(void) {
             if (!valid_url(r->uri, 0) || !g_utf8_validate(r->title, -1, NULL))
                 *r = (Record){};
         }
-    read_checked(CFG "/Popups", grants, sizeof grants);
+    if (!read_checked(CFG "/Popups", grants, sizeof grants) && !access(CFG "/Popups", F_OK))
+        rules_locked = 1;
     for (int i = 0; i < COUNT(grants); i++) {
         grants[i][255] = 0;
         clear_tail(grants[i], sizeof grants[i]);
+        if (*grants[i] && !valid_url(grants[i] + (grants[i][0] == '-'), 0))
+            rules_locked = 1;
     }
-    if (access(CFG "/Bookmarks", F_OK)) {
-        FILE *f = fopen(DOCS "/Bookmark.url", "r");
-        if (f) {
-            char buf[2050];
-            while (fgets(buf, sizeof buf, f)) {
-                g_strstrip(buf);
-                const char *s = g_str_has_prefix(buf, "URL=") ? buf + 4 : buf;
-                if (valid_url(s, 0) && strlen(s) < sizeof books[0].uri) {
-                    STR(books[0].uri, s);
-                    STR(books[0].title, "从 0.8 导入");
-                    books[0].id = serial++;
-                    books[0].stamp = time(NULL);
-                    nbooks = 1;
-                    savebook();
-                    break;
-                }
-            }
-            fclose(f);
-        }
+    if (rules_locked) {
+        memset(grants, 0, sizeof grants);
+        toast("弹窗规则未通过校验 · 暂停自动弹窗并保留原件");
     }
 }
 static void from_tab(Record *r, Tab *t) {
@@ -340,68 +330,37 @@ static void import_marks(const char *p) {
     FMT(s, "新增 %d 条收藏 · 自动跳过无效与重复地址", nbooks - old);
     toast(s);
 }
-static char *hostname(Tab *t) {
-    if (!t || !valid_url(t->uri, 0))
-        return NULL;
-    GUri *u = g_uri_parse(t->uri, G_URI_FLAGS_NONE, NULL);
-    if (!u)
-        return NULL;
-    char *h = g_strdup(g_uri_get_host(u));
-    g_uri_unref(u);
-    return h;
-}
-static void removed(GObject *o, GAsyncResult *r, void *data) {
-    GError *e = NULL;
-    int ok = webkit_website_data_manager_remove_finish(WEBKIT_WEBSITE_DATA_MANAGER(o), r, &e);
-    toast(ok ? "已请求清除站点的临时数据" : "未能清除数据");
-    g_clear_error(&e);
-}
-static void fetched(GObject *o, GAsyncResult *r, void *data) {
-    GError *e = NULL;
-    WebKitWebsiteDataManager *m = WEBKIT_WEBSITE_DATA_MANAGER(o);
-    GList *all = webkit_website_data_manager_fetch_finish(m, r, &e);
-    GList *found = NULL;
-    for (GList *l = all; l; l = l->next) {
-        const char *s = webkit_website_data_get_name(l->data);
-        if (s && !g_ascii_strcasecmp(s, data))
-            found = g_list_prepend(found, l->data);
-    }
-    if (found)
-        webkit_website_data_manager_remove(m, WEBKIT_WEBSITE_DATA_ALL, found, NULL, removed, NULL);
-    else
-        toast(e ? "资料读取失败" : "没有找到与此主机完全匹配的数据");
-    g_clear_error(&e);
-    g_free(data);
-    g_list_free(found);
-    g_list_free_full(all, (GDestroyNotify)webkit_website_data_unref);
-}
-void web_clear(int id) {
-    Tab *t = view_for(id);
-    if (app_of(t) >= 0)
-        return; /* WEBSITE_DATA_ALL would include durable IndexedDB. */
-    char *name = hostname(t);
-    if (!name || !t || !t->view) {
-        toast("不是可清除的在线主机");
-        g_free(name);
-        return;
-    }
-    WebKitWebsiteDataManager *m =
-        webkit_web_context_get_website_data_manager(webkit_web_view_get_context(t->view));
-    webkit_website_data_manager_fetch(m, WEBKIT_WEBSITE_DATA_ALL, NULL, fetched, name);
-}
 int popup_exception(Tab *t) {
     if (!t || t->priv)
         return -1;
     int k = app_of(t);
     if (k >= 0)
         return (sites[k].place & APP_POPUP) && same_origin(t->uri, sites[k].uri) ? k : -1;
-    for (int i = 0; i < COUNT(grants); i++)
-        if (*grants[i] && same_origin(t->uri, grants[i]))
-            return i;
-    return -1;
+    int i = popup_index(t->uri);
+    return i >= 0 && grants[i][0] != '-' ? i : -1;
 }
 int popup_policy(Tab *t) {
-    return t && !t->priv && HTTP(t->uri) && ((!cfg.block && browser(t->owner)) || popup_exception(t) >= 0);
+    if (!t || t->priv || !HTTP(t->uri) || t->error || t->home)
+        return 0;
+    if (!browser(t->owner))
+        return popup_exception(t) >= 0;
+    if (rules_locked)
+        return 0;
+    if (t->allow_once)
+        return 1;
+    int rule = popup_mode(t->uri);
+    return rule ? rule > 0 : !cfg.block;
+}
+int popup_consume(Tab *t) {
+    if (!popup_policy(t))
+        return 0;
+    if (t->allow_once) {
+        t->allow_once = 0;
+        popup_apply();
+        if (diagnostics)
+            fprintf(stderr, "[rules] used one automatic popup\n");
+    }
+    return 1;
 }
 void popup_apply(void) {
     for (int j = 0; j < MAXTABS; j++)
@@ -409,7 +368,11 @@ void popup_apply(void) {
             webkit_settings_set_javascript_can_open_windows_automatically(
                 webkit_web_view_get_settings(tabs[j].view), popup_policy(tabs + j));
 }
-static void commit_grant(int i, const char *value) {
+static int commit_grant(int i, const char *value) {
+    if (rules_locked) {
+        toast("弹窗规则未通过校验 · 已保留原文件");
+        return 0;
+    }
     char old[sizeof grants[0]];
     memcpy(old, grants[i], sizeof old);
     memset(grants[i], 0, sizeof grants[i]);
@@ -417,10 +380,69 @@ static void commit_grant(int i, const char *value) {
     if (!save_checked(CFG "/Popups", grants, sizeof grants)) {
         memcpy(grants[i], old, sizeof old);
         toast("未能保存弹窗权限 · 已还原");
+        return 0;
+    }
+    return 1;
+}
+const char *popup_list(int i) {
+    if (i < 0 || i >= COUNT(grants) || !*grants[i])
+        return NULL;
+    return grants[i] + (grants[i][0] == '-');
+}
+int popup_index(const char *s) {
+    for (int i = 0; i < COUNT(grants); i++)
+        if (same_origin(s, popup_list(i)))
+            return i;
+    return -1;
+}
+int popup_mode(const char *s) {
+    if (rules_locked)
+        return -1;
+    int i = popup_index(s);
+    return i < 0 ? 0 : grants[i][0] == '-' ? -1 : 1;
+}
+/* mode: -1 always block, 0 follow global, 1 always allow, 2 one
+ * automatic popup in this exact live document. Never grant in private. */
+void popup_for_site(const char *s, int mode, Tab *t) {
+    if (!s || !valid_url(s, 0) || strlen(s) + (mode < 0) >= sizeof grants[0] || rules_locked) {
+        toast("来源或规则无效 · 没有更改权限");
         return;
     }
+    if (mode == 2) {
+        if (!t || !t->view || t->priv || !browser(t->owner) || t->error || t->home || t->loading ||
+            !same_origin(t->uri, s)) {
+            toast("只允许已载入的普通标签临时授权");
+            return;
+        }
+        t->allow_once = 1;
+    } else {
+        int i = popup_index(s);
+        if (i < 0 && mode) {
+            for (i = 0; i < COUNT(grants) && *grants[i]; i++)
+                ;
+            if (i >= COUNT(grants)) {
+                toast("弹窗规则已满，请先撤销其他来源");
+                return;
+            }
+        }
+        char rule[256] = {0};
+        if (mode)
+            FMT(rule, "%s%s", mode < 0 ? "-" : "", s);
+        if (i >= 0 && !commit_grant(i, rule))
+            return;
+        /* A persistent choice supersedes temporary exceptions on this origin. */
+        for (int j = 0; j < MAXTABS; j++)
+            if (tabs[j].seq && same_origin(tabs[j].uri, s))
+                tabs[j].allow_once = 0;
+    }
     popup_apply();
-    toast(*value ? "此来源可以弹出窗口" : "已撤销此来源的弹窗例外");
+    dirty = 1;
+    if (diagnostics)
+        fprintf(stderr, "[rules] automatic popup=%d\n", mode);
+    toast(mode == 2   ? "本标签允许下一次自动弹窗 · 重载时失效"
+          : mode == 1 ? "已允许此来源自动弹窗"
+          : mode < 0  ? "已阻止此来源自动弹窗"
+                      : "已恢复弹窗默认设置");
 }
 void grant_popup(int id) {
     Tab *t = view_for(id);
@@ -435,27 +457,14 @@ void grant_popup(int id) {
             app_popup(k, i < 0);
         return;
     }
-    if (i >= 0) {
-        commit_grant(i, "");
-        return;
-    }
-    for (i = 0; i < COUNT(grants) && *grants[i]; i++)
-        ;
-    if (i >= COUNT(grants)) {
-        toast("授权清单已满");
-        return;
-    }
-    GUri *u = g_uri_parse(t->uri, G_URI_FLAGS_NONE, NULL);
+    GUri *u = g_uri_parse(t->uri, G_URI_FLAGS_SCHEME_NORMALIZE, NULL);
     if (!u)
         return;
-    char *s = g_uri_to_string_partial(u, G_URI_HIDE_FRAGMENT | G_URI_HIDE_USERINFO | G_URI_HIDE_QUERY);
-    char *end = strchr(strstr(s, "://") + 3, '/');
-    if (end)
-        *end = 0;
-    if (strlen(s) < sizeof grants[i])
-        commit_grant(i, s);
-    else
-        toast("来源地址过长 · 未授权");
+    char *s = g_uri_join(G_URI_FLAGS_SCHEME_NORMALIZE, g_uri_get_scheme(u), NULL, g_uri_get_host(u),
+                         g_uri_get_port(u), "", NULL, NULL);
+    if (s && g_str_has_suffix(s, "/"))
+        s[strlen(s) - 1] = 0;
+    popup_for_site(s, i >= 0 || t->allow_once ? 0 : 1, t);
     g_uri_unref(u);
     g_free(s);
 }
@@ -477,7 +486,7 @@ void popup_settings(int a, int k) {
             if (*grants[i]) {
                 if (off >= k && off < k + 10) {
                     char b[280];
-                    FMT(b, "撤销…    %.255s", grants[i]);
+                    FMT(b, "%s · 撤销…    %.255s", grants[i][0] == '-' ? "阻止" : "允许", popup_list(i));
                     entry(S_PERM_DEL, i, b);
                 }
                 off++;
@@ -489,8 +498,8 @@ void popup_settings(int a, int k) {
         return;
     }
     if (k < 0) {
-        ask(STATUS, CANCEL, 0, "按来源管理弹窗", "仅在普通页面左侧的来源菜单中添加例外，隐私窗口不使用例外。",
-            "知道了");
+        ask(STATUS, CANCEL, 0, "按来源管理弹窗",
+            "在“网站资料”或地址栏本站入口单独授权。隐私窗口不继承这些规则。", "知道了");
         return;
     }
     if (k >= COUNT(grants) || !*grants[k])
@@ -498,12 +507,15 @@ void popup_settings(int a, int k) {
     if (a == S_PERM_DEL) {
         ask(STATUS, S_PERM_OK, k, "撤销这个来源的弹窗例外？",
             cfg.block ? "其余来源不受影响。" : "当前未全局拦截弹窗，建议同时打开拦截。", "撤销例外");
-        askfield("协议、主机与端口（点击复制）", grants[k]);
+        askfield("协议、主机与端口（点击复制）", popup_list(k));
         pick_editor(NULL);
         return;
     }
-    if (a == S_PERM_OK)
-        commit_grant(k, "");
+    if (a == S_PERM_OK) {
+        char origin[256];
+        STR(origin, popup_list(k));
+        popup_for_site(origin, 0, NULL);
+    }
 }
 static int request_seq, request_nav;
 static char recipient[1024];

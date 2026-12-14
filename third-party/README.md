@@ -6,9 +6,9 @@
 
 ## 对应源档与复核
 
-0.10.1 沿用 0.10.0 的第三方文件与对应源档，不新增、升级或替换任何外部运行库。以下原包与包内说明保留原发行名，配合 0.10.1 工程即可复核本次使用的组件。
+0.11.0 沿用 0.10.0 的第三方文件与对应源档，不新增、升级或替换任何外部运行库。以下原包与包内说明保留原发行名，配合 0.11.0 工程即可复核本次使用的组件。
 
-**[Aster-0.10.0-ThirdPartySources.tar](https://github.com/SFGFDSD/Aster/releases/download/v0.10.0/Aster-0.10.0-ThirdPartySources.tar)** · 613,836,800 B · SHA-256 `131f495acb05557c9c37befeed31ef5633d4db0eac3f50f5048dd0291687d86e`。请连同[本版工程与构建脚本](https://github.com/SFGFDSD/Aster/tree/v0.10.1)保存。只试用虚拟机不必另行解压此包。
+**[Aster-0.10.0-ThirdPartySources.tar](https://github.com/SFGFDSD/Aster/releases/download/v0.10.0/Aster-0.10.0-ThirdPartySources.tar)** · 613,836,800 B · SHA-256 `131f495acb05557c9c37befeed31ef5633d4db0eac3f50f5048dd0291687d86e`。请连同配套的 `Aster-0.11.0-Source.zip` 与构建脚本保存。只试用虚拟机不必另行解压此包。
 
 `Upstream/sources/` 内是 **368 个文件、612,008,734 B**，包含 109 组固定版本的 Debian `.dsc` 及索引所列各组成文件（上游代码、发行版补丁、签名等），以及独立的 `mesa_22.3.6.orig.tar.gz`。根目录另带同版 lwIP 源码、授权文本、通知和组件表。保留每份源档里的许可与版权。`archive.tsv` 对照源名称、版本、长度、文件名、SHA-256 和取得时的来源。不同二进制包可以来自同一套源码。**Mesa 有两种**：软件渲染器从 22.3.6 构建，Debian 库另有自己的 `mesa` 版本。
 
@@ -23,8 +23,8 @@ python3 tools/depot.py check /lab/Upstream/sources
 python3 tools/package.py sources /lab/Upstream/sources /lab/new
 ```
 
-- `provenance.py` 对照 `docs/CONTENTS.tsv` 的 272 个文件、143 个组件与 110 个去重的源版本。`--audit` 独立检查 `.dsc` 里的 SHA-256 和长度；`depot.py check` 再对照**每个文件**，包括 `.dsc` 本身。上面的 `sources` 模式只收锁定条目，写后再次逐份读回。重打包比对过相同 TAR 字节。压缩包中不含工作盘、构建机或签名私钥。
-- `indexes.tsv` 仅记录核对时使用的 trixie 与 trixie-security 两套历史 `InRelease`、`main/source/Sources.xz` 摘要。实测 `sqv` 签名链覆盖 367 件 Debian 组成文件，并非单独认证每个上传人。独立的 softpipe 归档按工程 SHA-256 核对；lwIP 由构建脚本另查。TAR **不含**这四份历史索引；若另持有相同历史索引、可信 Debian 密钥环及 `sqv`，可加做 `python3 tools/depot.py signed /lab/Upstream/sources /lab/Upstream/indexes`。`package.py depot` 是维护用的含索引 `.7z`，不是发布的 TAR。历史档案不能当作实时更新源。
+- `provenance.py` 对照 `docs/CONTENTS.tsv` 的 281 个文件（含自有文件）、143 个组件与 110 个去重的源版本。`--audit` 独立检查 `.dsc` 里的 SHA-256 和长度；`depot.py check` 再对照**每个文件**，包括 `.dsc` 本身。上面的 `sources` 模式只收锁定条目，写后再次逐份读回。历史核验针对 0.10.0。0.11.0 采用相同的依赖源档，但会写入本版说明和文件映射，重新生成的整个 TAR 字节不应与旧包相同。本轮只对照了源档清单和旧版发行元数据，未重新下载整份 TAR 或重做签名验证。压缩包中不含工作盘、构建机或签名私钥。
+- `indexes.tsv` 仅记录核对时使用的 trixie 与 trixie-security 两套历史 `InRelease`、`main/source/Sources.xz` 摘要。0.10.0 的 `sqv` 签名链覆盖 367 件 Debian 组成文件，并非单独认证每个上传人。独立的 softpipe 归档按工程 SHA-256 核对；lwIP 由构建脚本另查。TAR **不含**这四份历史索引；若另持有相同历史索引、可信 Debian 密钥环及 `sqv`，可加做 `python3 tools/depot.py signed /lab/Upstream/sources /lab/Upstream/indexes`。`package.py depot` 是维护用的含索引 `.7z`，不是发布的 TAR。历史档案不能当作实时更新源。
 - 如只有工程，允许联网时可显式执行 `python3 tools/depot.py fetch NEW_DIR --download` 取锁定版本，约 612 MB。镜像迁移、重定向或校验不符时会停报缺项。按 `packages.tsv` 的 Snapshot 索引找同名同哈希原件，不要改用新版冒充原件。下载地址与索引都不能替代完整对应源包。
 
 ## 许可、替换与再分发

@@ -12,6 +12,7 @@ void favicon_draw(int k, int x, int y, int size, int chooser) {
     abort();
 }
 int main(int argc, char **argv) {
+    cfg.pack = 11;
     if (argc != 2)
         return 1;
     const char *names[] = {"browser", "files", "notes",   "photos", "settings", "board",

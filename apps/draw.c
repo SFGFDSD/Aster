@@ -53,9 +53,103 @@ void line(double x, double y, double a, double b, double l, unsigned c, double a
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_stroke(cr);
 }
+/* Layout metrics and painting must share the CURRENT scale. A layout
+ * created in a previous video mode is not a reusable pixel grid. Never
+ * filter a small text bitmap, and do not assume RGB/BGR order in a VM. */
+void type_layout(PangoLayout *layout) {
+    PangoContext *p = pango_layout_get_context(layout);
+    if (!pango_cairo_context_get_font_options(p) || !g_object_get_data(G_OBJECT(layout), "aster-type")) {
+        cairo_font_options_t *opt = cairo_font_options_create();
+        cairo_font_options_set_antialias(opt, CAIRO_ANTIALIAS_GRAY);
+        cairo_font_options_set_hint_style(opt, CAIRO_HINT_STYLE_FULL);
+        cairo_font_options_set_hint_metrics(opt, CAIRO_HINT_METRICS_ON);
+        pango_cairo_context_set_font_options(p, opt);
+        pango_context_set_round_glyph_positions(p, TRUE);
+        cairo_font_options_destroy(opt);
+        g_object_set_data(G_OBJECT(layout), "aster-type", GINT_TO_POINTER(1));
+    }
+    cairo_matrix_t m;
+    cairo_get_matrix(cr, &m);
+    const PangoMatrix *v = pango_context_get_matrix(p);
+    if (!v && m.xx == 1 && m.yy == 1 && m.xy == 0 && m.yx == 0)
+        return;
+    if (!v || fabs(v->xx - m.xx) > .00001 || fabs(v->yy - m.yy) > .00001 || fabs(m.xy - v->xy) > .00001 ||
+        fabs(m.yx - v->yx) > .00001)
+        pango_cairo_update_layout(cr, layout);
+}
+void ink_origin(double x, double y) {
+    cairo_user_to_device(cr, &x, &y);
+    x = round(x);
+    y = round(y);
+    cairo_device_to_user(cr, &x, &y);
+    cairo_move_to(cr, x, y);
+}
+/* Calibrate small coverage values instead of forcing synthetic bold. The
+ * symmetric transfer fixes 0, 1/2 and 1, changing coverage at most 18/255.
+ * It operates on each glyph mask BEFORE colour, never sharpens a captured
+ * screen, touches neighbours, requests subpixels or changes caret metrics.
+ * Use a bounded, clipped device-pixel tile. Keep the vector path for exports. */
+void ink_show(PangoLayout *p) {
+    static unsigned char ramp[256];
+    if (!ramp[255])
+        for (int i = 0; i < 256; i++) {
+            double a = i / 255.;
+            ramp[i] = (unsigned char)lround(255 * (a + .72 * a * (1 - a) * (2 * a - 1)));
+        }
+    if (cairo_surface_get_type(cairo_get_target(cr)) != CAIRO_SURFACE_TYPE_IMAGE) {
+        pango_cairo_show_layout(cr, p);
+        return;
+    }
+    double x, y, left, top, right, bottom;
+    cairo_get_current_point(cr, &x, &y);
+    PangoRectangle ink;
+    pango_layout_get_pixel_extents(p, &ink, NULL);
+    if (ink.width <= 0 || ink.height <= 0)
+        return;
+    cairo_clip_extents(cr, &left, &top, &right, &bottom);
+    left = MAX(left, x + ink.x - 3);
+    top = MAX(top, y + ink.y - 3);
+    right = MIN(right, x + ink.x + ink.width + 3);
+    bottom = MIN(bottom, y + ink.y + ink.height + 3);
+    if (left >= right || top >= bottom)
+        return;
+    if ((right - left) * (bottom - top) > 1280 * 900) {
+        pango_cairo_show_layout(cr, p);
+        return;
+    }
+    cairo_save(cr);
+    cairo_rectangle(cr, left, top, right - left, bottom - top);
+    cairo_clip(cr);
+    cairo_push_group_with_content(cr, CAIRO_CONTENT_ALPHA);
+    cairo_set_source_rgba(cr, 1, 1, 1, 1);
+    cairo_move_to(cr, x, y);
+    pango_cairo_show_layout(cr, p);
+    cairo_surface_t *s = cairo_get_group_target(cr);
+    if (!cairo_surface_status(s) && cairo_surface_get_type(s) == CAIRO_SURFACE_TYPE_IMAGE &&
+        cairo_image_surface_get_format(s) == CAIRO_FORMAT_A8) {
+        cairo_surface_flush(s);
+        unsigned char *pixels = cairo_image_surface_get_data(s);
+        int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s),
+            stride = cairo_image_surface_get_stride(s);
+        for (int j = 0; j < h; j++) {
+            unsigned char *a = pixels + j * stride;
+            for (int i = 0; i < w; i++)
+                a[i] = ramp[a[i]];
+        }
+        cairo_surface_mark_dirty(s);
+    }
+    cairo_pattern_t *mask = cairo_pop_group(cr);
+    cairo_pattern_set_filter(mask, CAIRO_FILTER_NEAREST);
+    cairo_mask(cr, mask);
+    cairo_pattern_destroy(mask);
+    cairo_restore(cr);
+}
 static void style(const char *s, int size, int bold) {
     if (!layout)
         layout = pango_cairo_create_layout(cr);
+    type_layout(layout);
+    if (size >= 11 && size <= 13)
+        size++;
     if (size >= 11 && size < 24)
         size += cfg.scale;
     size = CLAMP(size, 7, 89);
@@ -94,8 +188,27 @@ void label(const char *s, int x, int y, int width, int sz, int bold, unsigned c,
     if (align >= 0)
         x += (width - w) / (align ? 1 : 2);
     color(c, 1);
-    cairo_move_to(cr, x, y - (h + 1) / 2);
-    pango_cairo_show_layout(cr, layout);
+    ink_origin(x, y - (h + 1) / 2);
+    ink_show(layout);
+}
+/* Measure whole words and CJK breaks with the same Pango font used by
+ * normal labels. Confirmation text must not lose a word at a fixed UTF-8
+ * column boundary. Keep the hit coordinates independent of line count. */
+void dialog_note(const char *s, int x, int y, int lines) {
+    if (!s || !*s)
+        return;
+    style(s, 13, 0);
+    pango_layout_set_width(layout, 464 * PANGO_SCALE);
+    pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
+    pango_layout_set_height(layout, -lines);
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+    int h;
+    pango_layout_get_pixel_size(layout, NULL, &h);
+    color(DIM, 1);
+    ink_origin(x, y - (h + 1) / 2);
+    ink_show(layout);
+    pango_layout_set_wrap(layout, PANGO_WRAP_WORD);
+    pango_layout_set_height(layout, -1);
 }
 static void tri(double x, double y, double a, double b, double u, double v, unsigned col) {
     cairo_move_to(cr, x, y);
@@ -135,6 +248,8 @@ void icon(int id, int x, int y, int sz) {
         favicon_draw(id - ICON_N, x, y, sz, 0);
         return;
     }
+    if (art_icon(cfg.pack, id, x, y, sz))
+        return;
     cairo_save(cr);
     cairo_translate(cr, x, y);
     cairo_scale(cr, sz / 48., sz / 48.);
@@ -282,6 +397,7 @@ void glyph(int g, int x, int y, unsigned c) {
 #define L(x1, y1, x2, y2) line(x1, y1, x2, y2, z, c, 1)
     switch (g) {
         case 0:
+            z = 1.42;
             L(-6, -6, 6, 6);
             L(-6, 6, 6, -6);
             break;
@@ -382,6 +498,18 @@ void glyph(int g, int x, int y, unsigned c) {
         case 18:
             L(-7, 0, -2, 5);
             L(-2, 5, 7, -5);
+            break;
+        case 23:
+            ring(0, 0, 7.5, 1.45, c, 1);
+            dot(0, -3.5, 1, c, 1);
+            L(0, 0, 0, 3.5);
+            break;
+        case 24:
+            z = 1.5;
+            L(-7, -4, 7, -4);
+            L(-7, 4, 7, 4);
+            dot(-2, -4, 2.6, c, 1);
+            dot(3, 4, 2.6, c, 1);
             break;
         case 19:
             for (int j = 0; j < 2; j++)

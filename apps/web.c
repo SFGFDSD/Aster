@@ -72,6 +72,7 @@ static WebKitWebContext *regular;
 static WebKitFileChooserRequest *upload;
 static Tab *upload_owner;
 static void withdraw(Tab *t) {
+    t->activated = 0;
     if (upload && upload_owner == t)
         web_abort_upload();
 }
@@ -250,22 +251,32 @@ static void serve(WebKitURISchemeRequest *req, void *ignored) {
     g_free(p);
 }
 static WebKitWebContext *make_context(int k) {
-    WebKitWebContext *c = k >= 0 ? site_context(k) : webkit_web_context_new_ephemeral();
+    WebKitWebContext *c = k >= 0    ? site_context(k)
+                          : k == -2 ? profile_open()
+                                    : webkit_web_context_new_ephemeral();
     if (!c)
         return NULL;
     const char *langs[] = {"zh-CN", "zh", "en", NULL};
     webkit_web_context_set_preferred_languages(c, langs);
-    webkit_web_context_set_cache_model(c, WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER);
+    /* The ordinary profile retains site storage and a moderate resource
+     * cache. Keep the aggressive browser page cache disabled on a small VM. */
+    webkit_web_context_set_cache_model(c, k == -2 ? WEBKIT_CACHE_MODEL_DOCUMENT_BROWSER
+                                                  : WEBKIT_CACHE_MODEL_DOCUMENT_VIEWER);
     webkit_web_context_register_uri_scheme(c, SCHEME, serve, NULL, NULL);
     WebKitSecurityManager *sec = webkit_web_context_get_security_manager(c);
     webkit_security_manager_register_uri_scheme_as_cors_enabled(sec, SCHEME);
     downloads_attach(c);
     return c;
 }
+WebKitWebsiteDataManager *profile_manager(void) {
+    if (!regular)
+        regular = make_context(-2);
+    return regular ? webkit_web_context_get_website_data_manager(regular) : NULL;
+}
 static WebKitWebContext *context_for(int id) {
     if (browser(id) && !windows[id].private) {
         if (!regular)
-            regular = make_context(-1);
+            regular = make_context(-2);
         return regular;
     }
     if (!chrome[id].ctx)
@@ -304,10 +315,26 @@ void web_boot(void) {
     fprintf(stderr, "[Aster] WebKitGTK %d.%d.%d, local scheme, GStreamer -> AC97\n",
             webkit_get_major_version(), webkit_get_minor_version(), webkit_get_micro_version());
 }
+/* Multiplying page zoom once, instead of stretching the already-rasterized
+ * page, leaves glyphs at full resolution. User zoom survives display changes. */
+void web_zoom(Tab *t, int change) {
+    if (!t->view)
+        return;
+    if (!t->user_zoom)
+        t->user_zoom = 1.;
+    t->user_zoom = change ? CLAMP(t->user_zoom + .1 * change, .5, 2.5) : 1.;
+    webkit_web_view_set_zoom_level(t->view, t->user_zoom * (10 + t->web_scale) / 10.);
+}
 static void resize_tab(Tab *t) {
     if (!t->window)
         return;
-    Box b = wb(t->owner);
+    Box b = web_pixels(wb(t->owner));
+    if (t->web_scale != density()) {
+        t->web_scale = density();
+        if (!t->user_zoom)
+            t->user_zoom = 1.;
+        webkit_web_view_set_zoom_level(t->view, t->user_zoom * (10 + t->web_scale) / 10.);
+    }
     int w = b.w, h = b.h;
     if (t->w == w && t->h == h)
         return;
@@ -395,6 +422,8 @@ static void status_change(WebKitWebView *v, WebKitLoadEvent ev, Tab *t) {
     refresh_ui = 1;
     if (ev == WEBKIT_LOAD_STARTED) {
         withdraw(t);
+        g_clear_pointer(&t->badge, cairo_surface_destroy);
+        t->allow_once = t->payload_claimed = 0;
         t->nav++;
         t->progress = 5;
         t->secure = t->error = 0;
@@ -506,37 +535,102 @@ static gboolean draw_view(GtkWidget *v, cairo_t *ctx, Tab *t) {
 static struct {
     int seq, nav, x, y;
     guint32 time;
+    int has_fallback, flags, released, dom;
+    guint64 start, offered;
+    char link[4096];
 } context_request;
 void web_cancel_context(void) {
     context_request.seq = 0;
 }
+static int current_menu(Tab *t) {
+    return t && t != &board && t->seq && t->seq == context_request.seq && t->nav == context_request.nav &&
+           visible(t) && front() == t->owner && !editing && !menu && !dlg.action && !t->error && !t->home &&
+           !chrome[t->owner].panel;
+}
+/* A private world reports only a trusted event's final cancelled bit. No
+ * clipboard, selection, link or page data is read. This channel can veto a
+ * fallback, never create one. A document need not install a handler. */
+static void dom_menu(WebKitUserContentManager *m, WebKitJavascriptResult *r, Tab *t) {
+    if (!current_menu(t) || !t->view || m != webkit_web_view_get_user_content_manager(t->view))
+        return;
+    JSCValue *v = webkit_javascript_result_get_js_value(r);
+    if (!v || !jsc_value_is_boolean(v))
+        return;
+    context_request.dom = jsc_value_to_boolean(v) ? -1 : 1;
+    if (context_request.dom < 0) {
+        if (diagnostics && !t->priv)
+            fprintf(stderr, "[route] page cancelled; no fallback\n");
+        web_cancel_context();
+    }
+}
+/* WebKit can discard the first provisional payload before policy is
+ * resolved when a script clicks two download anchors back-to-back. Drop
+ * the second default action in the *same task* before it starts a load.
+ * No URLs leave the document. Do not interfere with trusted user clicks,
+ * ordinary links, delivery of page events or other tasks. The native gate
+ * remains authoritative, including for detached anchors and delayed clicks. */
+void watch_menu(WebKitUserContentManager *m) {
+    const char *src =
+        "(()=>{if(globalThis.__asterWatching)return;globalThis.__asterWatching=1;"
+        "addEventListener('contextmenu',e=>{if(!e.isTrusted)return;setTimeout(()=>{try{"
+        "webkit.messageHandlers.rightClick.postMessage(e.defaultPrevented)}catch{}},0)},"
+        "{capture:true,passive:true});let pending=false;"
+        "addEventListener('click',e=>{if(e.isTrusted||!e.cancelable||e.defaultPrevented)return;"
+        "const a=e.composedPath().find(n=>n instanceof HTMLAnchorElement);"
+        "if(!a||!a.hasAttribute('download')||(a.protocol!=='blob:'&&a.protocol!=='data:'))return;"
+        "if(pending){e.preventDefault();return}pending=true;setTimeout(()=>pending=false,0)})})()";
+    WebKitUserScript *s = webkit_user_script_new_for_world(src, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
+                                                           WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
+                                                           "Aster.RightClick", NULL, NULL);
+    webkit_user_content_manager_add_script(m, s);
+    webkit_user_script_unref(s);
+}
 static gboolean default_menu(WebKitWebView *v, WebKitContextMenu *m, GdkEvent *e, WebKitHitTestResult *h,
                              Tab *t) {
-    if (v != t->view || !t->seq || t == &board || t->seq != context_request.seq ||
-        t->nav != context_request.nav || !visible(t) || front() != t->owner || editing || menu ||
-        dlg.action || t->error || t->home || chrome[t->owner].panel)
+    if (v != t->view || !current_menu(t) || context_request.has_fallback)
         return TRUE;
-    if (e && e->type == GDK_BUTTON_PRESS && e->button.time && e->button.time != context_request.time)
+    if (e && e->type == GDK_BUTTON_PRESS &&
+        (e->button.button != 3 || (e->button.time && e->button.time != context_request.time)))
         return TRUE;
-    web_cancel_context();
-    int flags = 0;
-    Chrome *c = &chrome[t->owner];
-    c->link[0] = 0;
+    context_request.link[0] = 0;
     if (h) {
-        flags = webkit_hit_test_result_get_context(h);
+        context_request.flags = webkit_hit_test_result_get_context(h);
         const char *href = webkit_hit_test_result_get_link_uri(h);
         if (href) {
             char *u = display_uri(t, href);
-            if (valid_url(u, 1))
-                STR(c->link, u);
+            if (valid_url(u, 1) && strlen(u) < sizeof context_request.link)
+                STR(context_request.link, u);
             g_free(u);
         }
     }
+    context_request.has_fallback = 1;
+    context_request.offered = stamp();
+    return TRUE;
+}
+static void finish_menu(void) {
+    if (!context_request.seq)
+        return;
+    Tab *t = view_for(front());
+    if (!current_menu(t) || stamp() - context_request.start > 4500) {
+        web_cancel_context();
+        return;
+    }
+    if (!context_request.has_fallback || !context_request.released || buttons)
+        return;
+    /* WebKit's own signal is required even on a script-free document. A
+     * timeout on its own must NEVER turn a page right click into a menu. */
+    if (!context_request.dom && stamp() - context_request.offered < 170)
+        return;
+    /* A later pointer-motion notification may have changed Chrome.link in
+     * between WebKit offering a menu and the button release. Use the hit
+     * captured by WebKit for this press, not a subsequent hover target. */
+    STR(chrome[t->owner].link, context_request.link);
+    int flags = context_request.flags;
+    web_cancel_context();
     if (diagnostics && !t->priv)
         fprintf(stderr, "[context] browser fallback win=%d flags=%d\n", t->owner, flags);
     web_context(t->owner, W_PAGE, flags);
     position_popup(context_request.x, context_request.y);
-    return TRUE; /* Never ask GTK to display a second, uncomposited popup. */
 }
 static gboolean later_open(gpointer s) {
     web_open(s, 1);
@@ -676,7 +770,7 @@ static gboolean policy(WebKitWebView *v, WebKitPolicyDecision *decision, WebKitP
     if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION ||
         webkit_navigation_action_get_mouse_button(a) == 2 ||
         webkit_navigation_action_get_modifiers(a) & GDK_CONTROL_MASK) {
-        if (gesture || popup_policy(t))
+        if (gesture || popup_consume(t))
             external(t, s);
         else
             toast("已拦截弹出窗口");
@@ -684,14 +778,48 @@ static gboolean policy(WebKitWebView *v, WebKitPolicyDecision *decision, WebKitP
         return TRUE;
     }
     if (g_str_has_prefix(s, "blob:") || g_str_has_prefix(s, "data:")) {
-        if (gesture && app_of(t) < 0) {
-            t->secure = 0;
-            return FALSE;
+        /* An asynchronous file read can outlive WebKit's activation. Allow
+         * ONE link-initiated payload after a real primary click or Enter in
+         * this foreground document. Never confer navigation or popup rights. */
+        int blob = g_str_has_prefix(s, "blob:"),
+            recent = t->activated && hw.uptime >= t->activated && hw.uptime - t->activated < 3500;
+        int link = webkit_navigation_action_get_navigation_type(a) == WEBKIT_NAVIGATION_TYPE_LINK_CLICKED;
+        if (diagnostics && !t->priv)
+            fprintf(stderr, "[payload] %s gesture=%d recent=%d link=%d\n", blob ? "blob" : "data", gesture,
+                    recent, link);
+        /* WebKit may mark several script clicks as a single user gesture.
+         * Never let the second one consume another save on its own. */
+        if (t->payload_claimed && link) {
+            if (visible(t))
+                toast("已拦截重复下载 · 需要另存请再次点击");
+            webkit_policy_decision_ignore(decision);
+            return TRUE;
         }
-        if (gesture && app_of(t) >= 0) {
+        if (gesture) {
+            t->activated = 0;
+            t->payload_claimed = 1;
+            if (app_of(t) < 0)
+                return FALSE;
             webkit_policy_decision_download(decision);
             return TRUE;
         }
+        const char *doc = webkit_web_view_get_uri(v);
+        if (recent && link && !t->error && !t->loading && !t->home && visible(t) && front() == t->owner &&
+            !dlg.action && !menu && !webkit_navigation_action_is_redirect(a) && doc &&
+            (!blob || (HTTP(doc) && same_origin(doc, s + 5)))) {
+            t->activated = 0;
+            t->payload_claimed = 1;
+            webkit_policy_decision_download(decision);
+            return TRUE;
+        }
+        if (visible(t))
+            toast("缺少当前页面的下载操作 · 请重新点击保存");
+        webkit_policy_decision_ignore(decision);
+        return TRUE;
+    }
+    if (browser(t->owner) && !t->priv && HTTP(s) && (!ordinary_visit(s) || !profile_ready())) {
+        webkit_policy_decision_ignore(decision);
+        return TRUE;
     }
     if (!allowed_frame(t, s)) {
         if (app_of(t) >= 0 && HTTP(s) && (gesture || webkit_navigation_action_is_redirect(a))) {
@@ -702,11 +830,21 @@ static gboolean policy(WebKitWebView *v, WebKitPolicyDecision *decision, WebKitP
         webkit_policy_decision_ignore(decision);
         return TRUE;
     }
+    if (browser(t->owner) && !t->priv && HTTP(s) && type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
+        int audio = site_audio(s);
+        if (audio) {
+            WebKitWebsitePolicies *pol = webkit_website_policies_new_with_policies(
+                "autoplay", audio > 0 ? WEBKIT_AUTOPLAY_ALLOW : WEBKIT_AUTOPLAY_DENY, NULL);
+            webkit_policy_decision_use_with_policies(decision, pol);
+            g_object_unref(pol);
+            return TRUE;
+        }
+    }
     return FALSE;
 }
 static GtkWidget *link_popup(WebKitWebView *v, WebKitNavigationAction *a, Tab *t) {
     const char *s = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
-    if (s && t != &board && (webkit_navigation_action_is_user_gesture(a) || popup_policy(t)))
+    if (s && t != &board && (webkit_navigation_action_is_user_gesture(a) || popup_consume(t)))
         external(t, s);
     return NULL;
 }
@@ -718,9 +856,29 @@ static void create(Tab *t) {
     WebKitUserContentManager *manager = webkit_user_content_manager_new();
     t->view = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW, "web-context", context_for(t->owner),
                                            "user-content-manager", manager, NULL));
+    if (t != &board) {
+        g_signal_connect(manager, "script-message-received::rightClick", G_CALLBACK(dom_menu), t);
+        if (webkit_user_content_manager_register_script_message_handler_in_world(manager, "rightClick",
+                                                                                 "Aster.RightClick"))
+            watch_menu(manager);
+    }
     g_object_unref(manager);
     WebKitWebView *v = t->view;
     WebKitSettings *s = webkit_web_view_get_settings(v);
+    /* Enable the engine's own secure-context request and estimate. Never
+     * synthesize a permission result in JavaScript. A denial is meaningful.
+     * Only the regular profile uses this store. In particular, do not turn
+     * on an experimental file backend and redirect old IDB workflows. */
+    if (t != &board && browser(t->owner) && !t->priv) {
+        WebKitFeatureList *features = webkit_settings_get_experimental_features();
+        const char *ids[] = {"StorageAPI", "StorageAPIEstimate"};
+        for (int i = 0; i < COUNT(ids); i++) {
+            WebKitFeature *feature = webkit_feature_list_find(features, ids[i]);
+            if (feature)
+                webkit_settings_set_feature_enabled(s, feature, TRUE);
+        }
+        webkit_feature_list_unref(features);
+    }
     webkit_settings_set_hardware_acceleration_policy(s, WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
     webkit_settings_set_enable_mediasource(s, TRUE);
     webkit_settings_set_enable_media(s, TRUE);
@@ -829,13 +987,15 @@ int web_present(Tab *t, int x, int y) {
     cairo_surface_unmap_image(t->frame, im);
     return ok;
 }
-void web_composite(Tab *t, int x, int y) {
+void web_composite(Tab *t) {
     if (!t->frame)
         return;
+    Box b = web_pixels(wb(t->owner));
     cairo_save(cr);
-    cairo_rectangle(cr, x, y, t->w, t->h);
+    cairo_identity_matrix(cr);
+    cairo_rectangle(cr, b.x, b.y, b.w, b.h);
     cairo_clip(cr);
-    cairo_set_source_surface(cr, t->frame, x, y);
+    cairo_set_source_surface(cr, t->frame, b.x, b.y);
     cairo_paint(cr);
     cairo_restore(cr);
 }
@@ -886,8 +1046,17 @@ static void mouse(int x, int y, Event *s) {
         if (down)
             gtk_widget_grab_focus(GTK_WIDGET(input_view()));
         e = gdk_event_new(down ? GDK_BUTTON_PRESS : GDK_BUTTON_RELEASE);
+        if (mask == 1 && visible(t)) {
+            if (down) {
+                t->payload_claimed = 0;
+                t->activated = 0;
+            } else if (!t->payload_claimed)
+                t->activated = hw.uptime;
+        }
         if (down && mask == 2)
-            context_request = (typeof(context_request)){t->seq, t->nav, mx, my, s->ms};
+            context_request = (typeof(context_request)){t->seq, t->nav, mx, my, s->ms, .start = stamp()};
+        if (!down && mask == 2 && context_request.seq == t->seq && context_request.nav == t->nav)
+            context_request.released = 1;
         e->button.state = state;
         e->button.time = s->ms;
         e->button.button = mask == 1 ? 1 : mask == 2 ? 3 : 2;
@@ -911,6 +1080,17 @@ void web_forward_key(int id, guint sym, int code, int down) {
     input_id = id;
     if (!input_view())
         return;
+    if (down) {
+        Tab *t = view_for(id);
+        if (sym == GDK_KEY_Return || sym == GDK_KEY_space) {
+            t->payload_claimed = 0;
+            if (!ctrl && !alt)
+                t->activated = hw.uptime;
+        } else if (gdk_keyval_to_unicode(sym)) {
+            t->payload_claimed = 0;
+            t->activated = 0;
+        }
+    }
     GdkEvent *e = gdk_event_new(down ? GDK_KEY_PRESS : GDK_KEY_RELEASE);
     e->key.time = last_time;
     e->key.keyval = sym;
@@ -995,11 +1175,13 @@ void web_tab_release(Tab *t) {
         return;
     withdraw(t);
     if (t->view) {
+        g_signal_handlers_disconnect_by_data(webkit_web_view_get_user_content_manager(t->view), t);
         g_signal_handlers_disconnect_by_data(t->view, t);
         gtk_widget_destroy(t->window);
     }
     if (t->frame)
         cairo_surface_destroy(t->frame);
+    g_clear_pointer(&t->badge, cairo_surface_destroy);
     *t = (Tab){};
 }
 void web_focus(int id) {
@@ -1189,6 +1371,11 @@ void web_go(Tab *t, const char *text) {
         g_free(url);
         return;
     }
+    if (browser(t->owner) && !t->priv &&
+        (!ordinary_visit(url) || !profile_ready() || !context_for(t->owner))) {
+        g_free(url);
+        return;
+    }
     if (!t->view && !resources()) {
         no_memory();
         g_free(url);
@@ -1269,10 +1456,15 @@ int new_tab(int id, const char *text) {
         no_memory();
         return -1;
     }
+    /* The caller may point into this window (e.g. the context link).
+     * Selecting a different tab must invalidate hover/menu state, so take
+     * ownership of the full destination BEFORE that change of focus. */
+    char *destination = g_strdup(text);
     tabs[i] = (Tab){.home = 1, .owner = id, .seq = ++sequence, .priv = windows[id].private};
     c->order[c->count++] = i;
     web_select(id, i);
-    web_go(tabs + i, text);
+    web_go(tabs + i, destination);
+    g_free(destination);
     return i;
 }
 void delete_tab(int ix) {
@@ -1418,6 +1610,9 @@ void web_close(int id) {
     dirty = 1;
 }
 void web_tick(void) {
+    profile_watch();
+    vault_tick();
+    finish_menu();
     gint64 now = g_get_monotonic_time();
     Tab *t = view_for(front());
     if (diagnostics && now - last_probe > 3000000) {
@@ -1453,9 +1648,9 @@ void web_mouse(int id, Event *e) {
     Tab *t = view_for(id);
     if (!t || !t->view || t->home || t->error)
         return;
-    Box b = wb(id);
+    Box b = web_pixels(wb(id));
     input_id = id;
-    mouse(mx - b.x, my - b.y, e);
+    mouse(e->x - b.x, e->y - b.y, e);
 }
 int web_save(void) {
     return library_save(1);

@@ -55,9 +55,10 @@ void delete_tab(int ix);
 int browser_window(int priv, const char *s);
 void web_forward_key(int id, guint, int, int);
 void web_video(Tab *);
-void web_composite(Tab *, int, int);
+void web_zoom(Tab *, int change);
+void web_composite(Tab *);
 void downloads_attach(WebKitWebContext *);
-void web_clear(int);
+
 void web_tab_release(Tab *);
 int valid_url(const char *s, int local);
 int same_origin(const char *, const char *);
@@ -73,6 +74,12 @@ void upload_result(const char **);
 void web_abort_upload(void);
 void grant_popup(int);
 int popup_policy(Tab *);
+int popup_consume(Tab *);
+int ordinary_visit(const char *uri);
+int limited(const char *uri);
+int site_audio(const char *uri);
+const char *rule_at(int i);
+int set_rule(const char *origin, int access_rule, int value);
 int popup_exception(Tab *);
 void popup_apply(void);
 void last_session(int);
@@ -81,3 +88,13 @@ void favicon_offer(int k, const char *uri);
 void favicon_changed(int k, const Site *old, int confirm);
 void favicon_visit(Tab *);
 void favicon_load(int);
+
+#define PROFILE DOCS AS_PROFILE
+WebKitWebContext *profile_open(void);
+WebKitWebsiteDataManager *profile_manager(void);
+int profile_ready(void);
+void profile_watch(void);
+
+void watch_menu(WebKitUserContentManager *);
+
+int profile_bytes(void *, int, const void *, int, const void *);

@@ -136,9 +136,7 @@ def inspect(img, clean=False, destination=None, vm=None, system=None):
             and base + (DATA_SECTORS if tag == b"ASTERFS3" else 2 * BANK) <= sectors,
             "Prism header",
         )
-        print(
-            f"{img.name}: {sectors // 2048} MiB, {count} system entries, {tag.decode()} data at {base}"
-        )
+        print(f"{img.name}: {sectors // 2048} MiB, {count} system entries, {tag.decode()} data at {base}")
         if clean or system is not None:
             actual = fingerprint(disk, base)
             print("Fixed region SHA256:", actual)
@@ -194,7 +192,19 @@ def inspect(img, clean=False, destination=None, vm=None, system=None):
             check(entry("/system/ThirdParty.txt")[1] > 10000, "third-party notices missing")
             if tag == b"ASTERFS3":
                 check(b"/system/pinyin.tsv" not in lookup, "unexpected legacy input table in a current image")
-                for wallpaper in ("Inlet", "Sirocco", "Cobalt", "Pearl", "Moss", "Tide"):
+                check(read("/system/Release") == b"0.11.0\n", "wrong system version")
+                for wallpaper in (
+                    "Inlet",
+                    "Sirocco",
+                    "Cobalt",
+                    "Pearl",
+                    "Moss",
+                    "Tide",
+                    "Bits",
+                    "Map",
+                    "Pop",
+                    "Orbit",
+                ):
                     for sub in ("media", "previews"):
                         pos, size = entry("/system/" + sub + "/" + wallpaper + ".png")
                         check(
@@ -209,9 +219,7 @@ def inspect(img, clean=False, destination=None, vm=None, system=None):
         snap, bad = recover(disk, base, clean)
         if destination:
             export(snap, destination)
-        print(
-            "PrismFS checks passed." if not bad else "Recovered with a damaged bank. Back up the disk."
-        )
+        print("PrismFS checks passed." if not bad else "Recovered with a damaged bank. Back up the disk.")
         return 2 if bad else 0
 
 
@@ -222,7 +230,7 @@ if __name__ == "__main__":
     ap.add_argument(
         "--profile",
         action="store_true",
-        help="also validate a pristine 0.10 VirtualBox profile (requires --vm)",
+        help="also validate a pristine 0.11.0 VirtualBox profile (requires --vm)",
     )
     ap.add_argument("--system", type=Path, metavar="ID_FILE", help="compare the fixed sector SHA256")
     mode = ap.add_mutually_exclusive_group()

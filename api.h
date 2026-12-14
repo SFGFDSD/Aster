@@ -7,6 +7,7 @@
 #define AS_ICON_PREFIX "/.aster/Icon-"
 #define AS_INDEX_PREFIX "/.aster/IDB-"
 #define AS_IDB_ORIGIN_MIB 32u
+#define AS_PROFILE "/.aster/Profile"
 #define AS_WEB_TMP "/tmp/.as-web-"
 /* PID 1 only. Numeric IDs, not caller-supplied paths. */
 enum { WEB_SCRATCH = 1, WEB_DATA = 2, WEB_REMOVE = 3 };

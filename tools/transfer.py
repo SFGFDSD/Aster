@@ -2,16 +2,15 @@
 """Aster offline exchange. Standard library; no device mount or in-place edit.
 
 Turn the VM fully off. Do not pass an active parent of snapshots. Input disks
-are opened only for reading. All outputs must be new directories. A migrated
+are opened only for reading. All outputs must be new directories. A rebuilt
 or imported VM is usable only after the final OK marker has been written.
 """
 
 from pathlib import Path
-from urllib.parse import urlsplit
 import argparse, contextlib, hashlib, json, os, re, shutil, stat, struct, subprocess, sys, time, unicodedata, uuid, zipfile
 from prism import (
     DOCS,
-    BANK,
+    records,
     SLOT,
     CAP,
     PAGES,
@@ -29,14 +28,16 @@ from verify import fingerprint, check_vm
 INBOX = DOCS + b"Inbox"
 OUTBOX = DOCS + b"Outbox"
 BASE = Path(__file__).resolve().parent
-# Deliberately narrow bridges. Same checked PrismFS v2, application identities
-# and a v905 preferences reader. Neither a format tag nor an arbitrary --system can add a bridge.
-DEV1 = "583e1b0416f74310e46d24c5e8bae12755a1c727ead03a8b59a3ecb9577169ce"
-DEV2 = "602614ef99e867b8ebdf5ca2df0271da7175cdc2c8e68a74217fd9e648622b6b"
 
-FOLD_100 = "9f9952c3e58b92fbc0fea00e125e1df0937be84f113f128869eb06813e9ebca3"
-FOLD = "6ce90b0ee52dfcecd429b20e28d3ab6fe9701f8832155913477078f4b5a02b13"
-UPGRADES = {"upgrade-dev1": DEV1, "upgrade-dev2": DEV2, "upgrade-0.10.0": FOLD_100}
+# Only the current release is a target. The immutable marker is for version
+# selection, not authentication; pass --system to pin the whole system area.
+def current_release(d):
+    tag,n,base=struct.unpack_from('<8sII',d.at(INDEX))
+    check(tag == b'ASTERFS3' and 0<n<=3968 and INDEX+n<base,'invalid system area')
+    found=[(at,size) for name,at,size,mode,_,_ in records(d.at(INDEX+1,n)) if name == b'/system/Release']
+    check(len(found)==1,'expected a fresh 0.11.0 installation')
+    at,size=found[0]
+    check(INDEX+n<at<base and size==7 and d.at(at)[:size]==b'0.11.0\n','not an Aster 0.11.0 disk')
 
 
 def filehash(path):
@@ -67,10 +68,10 @@ def guest_name(path):
 def header(d):
     tag, n, base = struct.unpack_from("<8sII", d.at(INDEX))
     check(
-        tag in (b"ASTERFS2", b"ASTERFS3") and n and INDEX + n < base and base % 8 == 0,
+        tag==b"ASTERFS3" and n and INDEX + n < base and base % 8 == 0,
         "unknown system volume",
     )
-    check(base + (DATA_SECTORS if tag == b"ASTERFS3" else 2 * BANK) <= d.sectors, "short volume")
+    check(base + DATA_SECTORS <= d.sectors, "short volume")
     return tag, base
 
 
@@ -115,7 +116,7 @@ def validation(snap):
     return pages
 
 
-def inspect(path, accept=False, legacy=False, empty_ok=False):
+def inspect(path, accept=False, empty_ok=False):
     check(path.is_file() and not path.is_symlink(), "input must be a regular disk image")
     with path.open("rb") as f:
         disk = Disk(f)
@@ -123,8 +124,8 @@ def inspect(path, accept=False, legacy=False, empty_ok=False):
         s, bad = recover(disk, base)
         check(not bad or accept, "damaged generation; verify backups and use --recover explicitly")
         check(
-            s is None or s.checked or legacy,
-            "legacy directory-only checksum; verify bytes and use --legacy",
+            s is None or s.checked,
+            "unchecked payload not supported",
         )
         if s is None:
             check(empty_ok, "no published data")
@@ -351,132 +352,33 @@ def destination(path):
         raise
 
 
-def legacy_state(snapshot):
-    # Importing an invalid 0.8 preference must never destroy its original byte
-    # representation. Make a second, inert copy if the shell could later replace it.
-    notes = {}
-    for name in (".volume", ".Board.json", "Bookmark.url"):
-        key = DOCS + name.encode()
-        if key not in snapshot.files:
-            continue
-        data = snapshot.files[key]
-        ok = False
-        try:
-            if data is not None and len(data) < 61440:
-                text = data.decode("utf8").strip()
-                if name == ".Board.json":
-                    tasks = json.loads(text)
-                    ok = (
-                        isinstance(tasks, list)
-                        and len(tasks) <= 60
-                        and all(
-                            isinstance(t, dict)
-                            and isinstance(t.get("title"), str)
-                            and type(t.get("stage")) is int
-                            and 0 <= t["stage"] <= 2
-                            for t in tasks
-                        )
-                    )
-                elif name == ".volume":
-                    ok = bool(re.fullmatch("[0-9]{1,3}", text)) and int(text) <= 100
-                else:
-                    for line in text.splitlines():
-                        u = line.strip().removeprefix("URL=")
-                        parts = urlsplit(u)
-                        if (
-                            u.startswith(("http://", "https://"))
-                            and parts.hostname
-                            and parts.username is None
-                            and len(u.encode()) < 2050
-                        ):
-                            ok = True
-                            break
-        except (ValueError, UnicodeError, RecursionError):
-            pass
-        notes[name] = "eligible for guest import" if ok else "invalid; preserved, check manually"
-        if not ok and data is not None:
-            dest = DOCS + ("Recovered-" + name.lstrip(".") + ".bin").encode()
-            check(dest not in snapshot.files, "recovery name already in use; export --all first")
-            snapshot.files[dest] = data
-            snapshot.attrs[dest] = (snapshot.attrs[key][0], snapshot.nextid)
-            snapshot.nextid += 1
-            notes[name] += "; extra copy " + guest_name(dest)
-    return notes
-
-
 def make_vm(args):
-    migrate = args.operation in ("migrate", "rebuild", *UPGRADES)
-    source = args.disk
-    target = args.clean if migrate else args.disk
-    oldhash = filehash(source)
-    targethash = filehash(target) if migrate else oldhash
-    tag, base, s, system, bad = inspect(target, empty_ok=True)
-    check(tag == b"ASTERFS3", "target must be an Aster 0.10.1 VDI")
-    check(system not in UPGRADES.values(), "use 0.10.1 as target; older releases are sources only")
-    with target.open("rb") as f:
-        d = Disk(f)
-        check(
-            d.blocks is not None and d._read(76, 4) == bytes((1, 0, 0, 0)),
-            "target must be dynamic VDI",
-        )
+    rebuild=args.operation=='rebuild'
+    source=args.disk
+    target=args.clean if rebuild else source
+    oldhash=filehash(source)
+    targethash=filehash(target) if rebuild else oldhash
+    tag,base,s,system,bad=inspect(target,empty_ok=True)
+    with target.open('rb') as f:
+        d=Disk(f)
+        current_release(d)
+        check(d.blocks is not None and d._read(76,4)==bytes((1,0,0,0)), 'target must be dynamic VDI')
     if args.system:
-        check(args.system.read_text("ascii").strip() == system, "unexpected target system digest")
-    old_system = system
-    prev = s.generation
-    notes = {}
-    checked = True
-    if migrate:
-        check(not s.files and not s.generation, "migration needs unbooted 0.10.1 target")
-        is_old = args.operation == "migrate"
-        upgrade = UPGRADES.get(args.operation)
-        if upgrade:
-            check(system == FOLD and not bad, "expected an unbooted 0.10.1 release target")
-            check(not args.recover and not args.legacy, "no recovery override for upgrades")
-        otag, _, old, old_system, bad = inspect(source, args.recover, args.legacy, is_old)
-        check(otag == (b"ASTERFS2" if is_old else b"ASTERFS3"), "wrong source disk format")
+        check(args.system.read_text('ascii').strip()==system,'unexpected target system digest')
+    prev=s.generation
+    if rebuild:
+        # Same fixed sectors only. This is recovery, never an upgrade path.
+        check(not s.files and not s.generation,'recovery needs the unbooted original')
+        _,_,original,other,bad=inspect(source,args.recover)
+        check(other==system,'recovery requires identical system sectors; no upgrades')
         if args.source_system:
-            check(
-                args.source_system.read_text("ascii").strip() == old_system,
-                "source fingerprint does not match",
-            )
-        prev = old.generation
-        checked = old.checked
-        if is_old:
-            for path in old.files:
-                head = path[len(DOCS) :].split(b"/")[0]
-                check(
-                    head != b".aster"
-                    and not (
-                        path == DOCS + head
-                        and head
-                        in (
-                            b"Desktop",
-                            b"Trash",
-                            b"Downloads",
-                            b"Inbox",
-                            b"Outbox",
-                            b"Applications",
-                        )
-                        and old.files[path] is not None
-                    ),
-                    "reserved name collision; keep original disk and use export --all",
-                )
-            notes = legacy_state(old)
-        elif upgrade:
-            check(
-                old_system == upgrade and old.checked and old.generation and not bad,
-                f"{args.operation} needs its matching, checked source with personal data",
-            )
-        else:
-            check(
-                old_system == system,
-                "rebuild needs identical system sectors; use the matching upgrade or export",
-            )
-        s.files = old.files
-        s.attrs = old.attrs
-        s.nextid = old.nextid
+            check(args.source_system.read_text('ascii').strip()==other,'unexpected source system digest')
+        prev=original.generation
+        s.files=original.files
+        s.attrs=original.attrs
+        s.nextid=original.nextid
     else:
-        ingest(s, args.items)
+        ingest(s,args.items)
     rows = tree_info(s)
     pages = validation(s)
     reserve = sum(
@@ -489,19 +391,18 @@ def make_vm(args):
         input_sha256=oldhash,
         base_sha256=targethash,
         system_sha256=system,
-        source_system_sha256=old_system,
+        source_system_sha256=system,
         source_generation=prev,
-        source_payload_checked=checked,
+        source_payload_checked=True,
         recovered=bool(bad),
         source_intact=True,
         estimated_allocation=pages * 4096,
         entries_left=CAP - len(rows) - reserve,
-        legacy_state=notes,
     )
     with destination(args.out) as out:
         if args.plan:
             check(
-                filehash(source) == oldhash and (not migrate or filehash(target) == targethash),
+                filehash(source) == oldhash and (not rebuild or filehash(target) == targethash),
                 "input changed",
             )
             with (out / "plan.json").open("x", encoding="utf-8") as f:
@@ -523,7 +424,7 @@ def make_vm(args):
             )
             return
         partial = out / "new.vdi.part"
-        img = out / "Aster-0.10.1.vdi"
+        img = out / "Aster-0.11.0.vdi"
         vm = img.with_suffix(".vbox")
         with target.open("rb") as f, partial.open("xb") as g:
             shutil.copyfileobj(f, g, 1 << 20)
@@ -533,7 +434,7 @@ def make_vm(args):
         with partial.open("rb") as f:
             check(fingerprint(Disk(f), base) == system, "fixed area changed")
         check(
-            filehash(source) == oldhash and (not migrate or filehash(target) == targethash),
+            filehash(source) == oldhash and (not rebuild or filehash(target) == targethash),
             "input changed while copying",
         )
         partial.rename(img)
@@ -551,7 +452,9 @@ def make_vm(args):
 
 def make_export(args):
     digest = filehash(args.disk)
-    tag, _, s, system, bad = inspect(args.disk, args.recover, args.legacy)
+    _,_,s,system,bad=inspect(args.disk,args.recover)
+    with args.disk.open('rb') as f:current_release(Disk(f))
+    if args.system:check(args.system.read_text('ascii').strip()==system,'unexpected system digest')
     prefix = DOCS if args.all else OUTBOX + b"/"
     rows = []
     seen = set()
@@ -611,7 +514,6 @@ def make_export(args):
                 input_sha256=digest,
                 generation=s.generation,
                 recovered=bool(bad),
-                legacy=not s.checked,
                 source_intact=True,
             ),
             rows,
@@ -627,27 +529,24 @@ def make_export(args):
 def main():
     api = argparse.ArgumentParser(description=__doc__)
     sub = api.add_subparsers(dest="operation", required=True)
-    for name in ("import", "export", "migrate", "rebuild", *UPGRADES):
+    for name in ("import", "export", "rebuild"):
         p = sub.add_parser(name)
         p.add_argument("disk", type=Path)
-        if name in ("migrate", "rebuild", *UPGRADES):
+        if name=="rebuild":
             p.add_argument(
                 "--source-system", type=Path, help="trusted fixed sectors digest of the original"
             )
-            p.add_argument("clean", type=Path, help="unbooted 0.10.1 VDI")
+            p.add_argument("clean", type=Path, help="unbooted 0.11.0 VDI")
         p.add_argument("out", type=Path, help="NEW output directory; never an existing directory")
         if name == "import":
             p.add_argument("items", nargs="+", type=Path, help="copy to Inbox")
-        if name in UPGRADES:
-            p.set_defaults(recover=False, legacy=False)
-        elif name != "import":
+        if name != "import":
             p.add_argument("--recover", action="store_true", help="accept one failed generation")
-            p.add_argument("--legacy", action="store_true", help="accept v0 (unchecked payload)")
         if name != "export":
             p.add_argument(
                 "--plan", action="store_true", help="only write a preflight manifest, no VM"
             )
-            p.add_argument("--system", type=Path, help="trusted 0.10.1 SYSTEM.id")
+        p.add_argument("--system", type=Path, help="trusted 0.11.0 SYSTEM.id")
         if name == "export":
             p.add_argument("--all", action="store_true", help="include hidden and private records")
     a = api.parse_args()

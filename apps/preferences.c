@@ -4,11 +4,27 @@
  * scratch; the kernel checks the final allocation before the rename. */
 Config cfg;
 Theme theme;
-char *wallnames[] = {"夜航", "焰沙", "蓝调", "霜光", "叠岚", "远潮", "我的图片"};
-char *wallfiles[] = {MEDIA "/Inlet.png", MEDIA "/Sirocco.png", MEDIA "/Cobalt.png",
-                     MEDIA "/Pearl.png", MEDIA "/Moss.png",    MEDIA "/Tide.png"};
-static Config defaults = {.version = 906,
-                          .round = 12,
+char *wallnames[] = {"夜航",     "焰沙",   "蓝调",   "霜光", "叠岚", "远潮",
+                     "我的图片", "像素湖", "等高线", "拼色", "星影"};
+char *wallfiles[] = {MEDIA "/Inlet.png",
+                     MEDIA "/Sirocco.png",
+                     MEDIA "/Cobalt.png",
+                     MEDIA "/Pearl.png",
+                     MEDIA "/Moss.png",
+                     MEDIA "/Tide.png",
+                     NULL,
+                     MEDIA "/Bits.png",
+                     MEDIA "/Map.png",
+                     MEDIA "/Pop.png",
+                     MEDIA "/Orbit.png"};
+static Config defaults = {.version = 1100,
+                          .round = 13,
+                          .look = 1,
+                          .pack = 1,
+                          .rail = 1,
+                          .launcher = 1,
+                          .opacity = 100,
+                          .labels = 1,
                           .volume = 64,
                           .hide = {0, 0x1c, 1 << PHOTO},
                           .show_ext = 1,
@@ -28,10 +44,9 @@ static Config defaults = {.version = 906,
                           .co = {0, 1, 2, 3}};
 static int pg, mon_offset;
 static Editor find;
-static cairo_surface_t *pre[6];
 static char *sections[] = {"外观",     "桌面与窗口", "文件与输入", "时间与设备", "存储空间",
-                           "浏览偏好", "网页应用",   "恢复与关于", "显示与主机"};
-static int areas[] = {PHOTO, DESKICON, FILES, HELPICON, TRASH, WEB, APPICON, STATUS, WORLD};
+                           "浏览偏好", "网页应用",   "恢复与关于", "显示与主机", "网站资料"};
+static int areas[] = {PHOTO, DESKICON, FILES, HELPICON, TRASH, WEB, APPICON, STATUS, WORLD, WEB};
 int commit(void) {
     return syscall(SYS_sync) == 0;
 }
@@ -115,26 +130,15 @@ void display_time(char *s, int len, time_t t, int day) {
         snprintf(s, len, "%s %d:%02d", b.tm_hour >= 12 ? "下午" : "上午", (b.tm_hour + 11) % 12 + 1,
                  b.tm_min);
 }
-static unsigned dark[] = {0xd3f78a, 0x5be5d5, 0x91b9ff, 0xffac88, 0xe0acff};
-static unsigned light[] = {0x43691e, 0x006d67, 0x245fbc, 0x9a4223, 0x8246ac};
-void update_theme(void) {
-    theme = cfg.light ? (Theme){0x172724, 0x596b6d,          0xced8d8, 0xe8eeec, 0xfdfefb,
-                                0xf4f7f4, light[cfg.accent], WHITE,    0xdfeadd, 0xc34446}
-                      : (Theme){0xe7eff2, 0x9baeb7,         0x30434d, 0x22343f, 0x111e26,
-                                0x192932, dark[cfg.accent], 0x0d201e, 0x304743, 0xf17478};
-    unsigned tint = 0;
-    for (int i = 0; i < 24; i += 8)
-        tint |= (unsigned)((((ACCENT >> i) & 255) * .17 + ((BG >> i) & 255) * .83)) << i;
-    theme.tint = tint;
-    dirty = 1;
-}
 static Config saved;
 static int uncommitted, backed;
 int settings_published(void) {
     return !uncommitted;
 }
 void save_settings(void) {
-    if (!memcmp(&cfg, &saved, sizeof cfg)) {
+    Config persisted = cfg;
+    look_saved_config(&persisted);
+    if (!memcmp(&persisted, &saved, sizeof cfg)) {
         uncommitted = 0;
         return;
     }
@@ -143,8 +147,10 @@ void save_settings(void) {
         toast("保留了原偏好，无法建立备份 · 本次改动仅临时生效");
         return;
     }
-    if (save_checked(CFG "/Prefs", &cfg, sizeof cfg)) {
-        saved = cfg;
+    Config check;
+    if (save_checked(CFG "/Prefs", &persisted, sizeof cfg) &&
+        read_checked(CFG "/Prefs", &check, sizeof check) && !memcmp(&check, &persisted, sizeof check)) {
+        saved = persisted;
         uncommitted = 0;
     } else {
         uncommitted = 1;
@@ -174,9 +180,10 @@ void init_settings(void) {
                 toast("个人卷初始化失败");
         commit();
     }
-    if (!read_checked(CFG "/Prefs", &cfg, sizeof cfg) ||
-        (cfg.version != 905 && cfg.version != defaults.version) || cfg.wall < 0 || cfg.wall > 6 ||
-        cfg.accent < 0 || cfg.accent > 4 || cfg.engine < 0 || cfg.engine > 2 || cfg.view < 0 || cfg.view > 2) {
+    if (!read_checked(CFG "/Prefs", &cfg, sizeof cfg) || cfg.version != defaults.version ||
+        (unsigned)cfg.wall > 10 || (unsigned)cfg.accent > 8 || (unsigned)cfg.look >= 12 ||
+        (unsigned)cfg.pack >= 12 || (unsigned)cfg.rail >= 6 || (unsigned)cfg.launcher >= 6 ||
+        cfg.opacity < 78 || cfg.opacity > 100 || (unsigned)cfg.engine > 2 || (unsigned)cfg.view > 2) {
         if (!access(CFG "/Prefs", F_OK)) {
             char bin[160];
             FMT(bin, CFG "/Prefs-invalid-%ld", (long)time(NULL));
@@ -184,27 +191,25 @@ void init_settings(void) {
             toast(backed > 0 ? "原偏好校验失败 · 已保留备份，改用默认项" : "原偏好不可读 · 未覆盖原件");
         }
         cfg = defaults;
-        FILE *v = fopen(DOCS "/.volume", "r");
-        if (v) {
-            int n;
-            char extra;
-            if (fscanf(v, "%d %c", &n, &extra) == 1 && n >= 0 && n <= 100)
-                cfg.volume = n;
-            fclose(v);
-        }
     }
-    /* A former input-method bit, even 1, was never consent to sharing.
-     * Keep every other v905 offset. Upgrade on the next real settings write. */
-    cfg.share_text = cfg.version == defaults.version && cfg.share_text == 1;
-    cfg.version = defaults.version;
+    cfg.fixedpack = !!cfg.fixedpack;
+    cfg.fixedwall = !!cfg.fixedwall;
+    cfg.labels = !!cfg.labels;
+    cfg.tight = !!cfg.tight;
+    cfg.fit = !!cfg.fit;
+    cfg.share_text = cfg.share_text == 1;
+    cfg.note_all = cfg.note_all == 1;
+    cfg.top = cfg.rail == 3;
     cfg.home[511] = cfg.custom[511] = 0;
     cfg.density = CLAMP(cfg.density, 0, 2);
     cfg.zoom = CLAMP(cfg.zoom, 50, 200);
     cfg.light = !!cfg.light;
     if (!g_str_has_prefix(cfg.home, "https://") || !valid_url(cfg.home, 0))
         cfg.home[0] = 0;
-    if (cfg.wall == 6 &&
+    if (!g_utf8_validate(cfg.custom, -1, NULL) || strstr(cfg.custom, "/../") ||
         (!g_str_has_prefix(cfg.custom, DOCS "/") && !g_str_has_prefix(cfg.custom, MEDIA "/")))
+        cfg.custom[0] = 0;
+    if (cfg.wall == 6 && !*cfg.custom)
         cfg.wall = 0;
     cfg.top = !!cfg.top;
     cfg.bar = !!cfg.bar;
@@ -213,7 +218,7 @@ void init_settings(void) {
     cfg.scroll = CLAMP(cfg.scroll, 1, 3);
     cfg.sort = CLAMP(cfg.sort, 0, 3);
     cfg.grid = CLAMP(cfg.grid, 0, 2);
-    cfg.round = CLAMP(cfg.round, 0, 24);
+    cfg.round = CLAMP(cfg.round, 0, 32);
     cfg.volume = CLAMP(cfg.volume, 0, 100);
     for (int j = 0; j < 4; j++) {
         cfg.co[j] = CLAMP(cfg.co[j], 0, 3);
@@ -230,6 +235,8 @@ void init_settings(void) {
     syscall(AS_POINTER, cfg.speed);
 }
 void settings(int n) {
+    if (n != 0 && pg == 0)
+        look_abort();
     show(STATUS);
     pg = n;
     edit_set(&find, "", 0);
@@ -382,15 +389,16 @@ void paint_settings(Win *win) {
     rect(X, Y, 185, H, 0, PANEL, 1);
     edit_field(&find, X + 15, Y + 16, 155, 35, S_SEARCH, 0, "搜索设置");
     int ri = 0;
-    const char *hint[] = {"深色浅色壁纸主题字圆角缩放",
+    const char *hint[] = {"深色浅色壁纸主题外观图标布局字圆角缩放透明度任务栏启动台组合",
                           "图标网格隐藏任务栏贴靠桌面时钟",
-                          "文件扩展名缩略图鼠标滚轮输入键盘英文复制粘贴",
+                          "文件扩展名缩略图鼠标滚轮滚动输入键盘英文复制粘贴便笺双击选词全选",
                           "日历网络时钟音量声音内存设备",
                           "磁盘容量清理回收站",
                           "下载历史收藏搜索主页标签权限",
                           "网页应用管理安装",
                           "版本重置偏好关机重启",
-                          "显示器分辨率自适应窗口全屏屏幕鼠标集成共享剪贴板复制粘贴主机增强"};
+                          "显示器分辨率自适应窗口全屏屏幕鼠标集成共享剪贴板复制粘贴主机增强",
+                          "网站数据来源权限存储缓存本地清理删除持久化弹窗播放"};
     static const char *keywords[] = {
         "appearance theme font wallpaper size zoom scale color dark light",
         "desktop taskbar menu windows snap clock icons",
@@ -400,12 +408,13 @@ void paint_settings(Win *win) {
         "browser downloads history bookmarks tabs privacy search home permissions",
         "web apps install sites favicon indexeddb",
         "about version reset recovery restore restart power shutdown",
-        "virtualbox guest additions clipboard display resolution screen mouse integration host"};
+        "virtualbox guest additions clipboard display resolution screen mouse integration host",
+        "cookie origin web permissions storage cache indexeddb"};
     for (int i = 0; i < COUNT(sections); i++) {
         if (find.value[0] && !strstr(sections[i], find.value) && !strstr(hint[i], find.value) &&
             !strcasestr(keywords[i], find.value))
             continue;
-        int y = Y + 72 + ri++ * 43;
+        int y = Y + 64 + ri++ * 40;
         if (pg == i || hit(X + 10, y, 165, 38))
             rect(X + 10, y, 165, 38, 7, pg == i ? TINT : SOFT, 1);
         if (pg == i)
@@ -416,64 +425,32 @@ void paint_settings(Win *win) {
     }
     if (!ri)
         label("无匹配结果", X + 21, Y + 89, 150, 13, 0, DIM, -1);
-    if (H > 475)
-        label("ASTER  /  0.10.1", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
+    if (H > 507)
+        label("ASTER  /  0.11.0", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
     int x = X + 213, y = Y + 73, w = W - 245;
     char b[210];
     label(sections[pg], x, Y + 34, w, 23, 1, INK, -1);
+    if (pg == 9) {
+        vault_paint(x, y - 7, w, H - 72);
+        return;
+    }
     if (pg == 0 || pg == 1 || pg == 2 || pg == 3 || pg == 5)
         button(S_GROUP, pg, "还原此页", x + w - 169, Y + 16, 92, 33, 0);
-    FMT(b, "%02d / 09", pg + 1);
+    FMT(b, "%02d / 10", pg + 1);
     label(b, x + w - 66, Y + 33, 66, 12, 1, DIM, 1);
 #define ROW(i, n, v, a, k) row(x, y + (i) * 42, w, n, v, a, k)
 #define TOG(i, n, k) toggle(x, y + (i) * 42, w, n, k)
     if (pg == 0) {
-        int n = (w - 22) / 3;
-        for (int i = 0; i < 6; i++) {
-            int a = x + i % 3 * (n + 11), z = y + i / 3 * 113;
-            if (!pre[i]) {
-                char tn[96];
-                FMT(tn, "/system/previews/%s", base(wallfiles[i]));
-                pre[i] = load_image(tn, 270);
-                if (!pre[i])
-                    pre[i] = load_image(wallfiles[i], 270);
-            }
-            cairo_save(cr);
-            path(a, z, n, 84, 8);
-            cairo_clip(cr);
-            picture(pre[i], a, z, n, 84, 1);
-            cairo_restore(cr);
-            if (i == cfg.wall)
-                border(a - 2, z - 2, n + 4, 88, 8, ACCENT, 1);
-            label(wallnames[i], a, z + 98, n, 12, 0, i == cfg.wall ? ACCENT : DIM, 0);
-            add_hit(S_WALL, i, a, z, n, 109);
-        }
-        y += 235;
-        button(S_THEME, 0, "深色", x, y, 85, 34, !cfg.light);
-        button(S_THEME, 1, "浅色", x + 91, y, 85, 34, cfg.light);
-        for (int i = 0; i < 5; i++) {
-            int cx = x + w - 18 - (4 - i) * 34;
-            dot(cx, y + 17, 10, (cfg.light ? light : dark)[i], 1);
-            if (i == cfg.accent)
-                ring(cx, y + 17, 13, 1, INK, .85);
-            add_hit(S_COLOR, i, cx - 15, y + 2, 30, 30);
-        }
-        FMT(b, "%d px", ROUND);
-        ROW(1, "窗口圆角", b, S_ROUND, 0);
-        ROW(2, "自选图片", cfg.wall == 6 ? base(cfg.custom) : "从文件选择…", S_PICK, 0);
-        ROW(3, "壁纸布局", cfg.fit ? "完整适应" : "裁切填充", S_TOGGLE, 11);
-        button(S_FONTS, 0, cfg.scale ? "字号 · 较大" : "字号 · 标准", x, y + 172, w / 2 - 6, 32, 0);
-        if (cfg.density != density())
-            FMT(b, "暂用 100%% · 已存 %d%%", 100 + cfg.density * 10);
-        else
-            FMT(b, "界面缩放 · %d%%", 100 + density() * 10);
-        button(S_DENSITY, 0, b, x + w / 2 + 5, y + 172, w / 2 - 5, 32, 0);
+        look_paint(x, y - 10, w, H - 72);
     } else if (pg == 1) {
-        TOG(0, "任务栏贴顶", 1);
+        ROW(0, "任务栏与启动台", rail_name(cfg.rail), S_LOOK, 803);
         TOG(1, "拖动到屏幕边缘贴靠", 2);
         TOG(2, "悬停末端暂看桌面", 3);
         TOG(3, "在桌面显示时间", 19);
-        ROW(4, "图标间距", cfg.grid == 0 ? "紧凑" : cfg.grid == 1 ? "标准" : "宽松", S_VIEW, 0);
+        label("图标间距", x + 10, y + 188, 105, 14, 0, INK, -1);
+        for (int j = 0; j < 3; j++)
+            button(S_VIEW, j, ((const char *[]){"紧凑", "标准", "宽松"})[j], x + 113 + (w - 113) * j / 3,
+                   y + 172, (w - 113) / 3 - 6, 32, cfg.grid == j);
         button(S_TOGGLE, 21, cfg.reduce ? "减少动效 · 开" : "减少动效 · 关", x + w - 159, y + 223, 154, 32,
                cfg.reduce);
         label("系统入口    ·    点击标记切换可见性", x, y + 240, w, 13, 1, DIM, -1);
@@ -496,15 +473,22 @@ void paint_settings(Win *win) {
         }
     } else if (pg == 2) {
         ROW(0, "项目打开方式", cfg.dbl ? "双击" : "单击", S_TOGGLE, 4);
-        ROW(1, "默认视图", cfg.view == 0 ? "详细列表" : cfg.view == 1 ? "图标" : "分栏", S_VIEW, 1);
+        label("默认视图", x + 10, y + 62, 105, 14, 0, INK, -1);
+        for (int j = 0; j < 3; j++)
+            button(S_VIEW, 3 + j, ((const char *[]){"详细列表", "图标", "分栏"})[j],
+                   x + 113 + (w - 113) * j / 3, y + 46, (w - 113) / 3 - 6, 32, cfg.view == j);
         TOG(2, "显示隐藏文件", 5);
         TOG(3, "显示扩展名", 6);
         TOG(4, "按需加载缩略图", 7);
         ROW(5, "HTML 默认打开方式", cfg.openhtml ? "编辑源码" : "浏览器", S_TOGGLE, 15);
-        ROW(6, "键盘布局", "美式英文  /  US", 0, 0);
+        label("便笺正文双击", x + 10, y + 272, w - 219, 14, 0, INK, -1);
+        button(S_DBL, 0, "选词", x + w - 208, y + 255, 98, 32, !cfg.note_all);
+        button(S_DBL, 1, "全选", x + w - 102, y + 255, 96, 32, cfg.note_all);
         TOG(7, "反向滚动", 9);
-        FMT(b, "每格 %d 步", cfg.scroll);
-        ROW(8, "滚动幅度", b, S_STEP, 0);
+        label("每格滚动", x + 10, y + 356, 105, 14, 0, INK, -1);
+        for (int j = 0; j < 3; j++)
+            button(S_STEP, j + 2, ((const char *[]){"1 步", "2 步", "3 步"})[j], x + 113 + (w - 113) * j / 3,
+                   y + 340, (w - 113) / 3 - 6, 32, cfg.scroll == j + 1);
         if (host_info.flags & LINK_ABS)
             ROW(9, "集成指针速度", "由主机控制", 0, 0);
         else {
@@ -542,7 +526,11 @@ void paint_settings(Win *win) {
     } else if (pg == 4)
         storage(x, y, w);
     else if (pg == 5) {
-        ROW(0, "搜索引擎", cfg.engine == 0 ? "必应" : cfg.engine == 1 ? "DuckDuckGo" : "百度", S_ENGINE, 0);
+        label("搜索引擎", x + 9, y + 18, 108, 14, 0, INK, -1);
+        int ew = (w - 116) / 3;
+        button(S_ENGINE, 0, "必应", x + 96, y, ew - 8, 34, cfg.engine == 0);
+        button(S_ENGINE, 1, "DuckDuckGo", x + 96 + ew, y, ew + 20, 34, cfg.engine == 1);
+        button(S_ENGINE, 2, "百度", x + 124 + ew * 2, y, ew - 14, 34, cfg.engine == 2);
         ROW(1, "主页", *cfg.home ? cfg.home : "新标签页", S_HOME, 0);
         TOG(2, "启动时提供恢复上次会话", 12);
         TOG(3, "记录访问历史", 13);
@@ -585,7 +573,7 @@ void paint_settings(Win *win) {
         host_page(x, y, w);
     } else {
         logo(x + 36, y + 45, 49, ACCENT);
-        label("Aster  0.10.1    /    折芒", x + 82, y + 31, w - 95, 23, 1, INK, -1);
+        label("Aster  0.11.0    /    夜航", x + 82, y + 31, w - 95, 23, 1, INK, -1);
         FMT(b, "自研 x86-64 内核   ·   WebKitGTK %u.%u.%u", webkit_get_major_version(),
             webkit_get_minor_version(), webkit_get_micro_version());
         label(b, x + 82, y + 64, w - 95, 13, 0, DIM, -1);
@@ -649,7 +637,18 @@ void settings_mouse(int a, int k) {
         case S_HOSTTEXT: host_action(a, k); return;
         case S_CHECK: settings(k); return;
         case S_SEARCH: pick_editor(&find); break;
+        case S_DBL: cfg.note_all = k; break;
+        case S_LOOK:
+        case S_LOOK_OK: look_act(a, k); return;
+        case S_VAULT:
+        case S_VAULT_OK: vault_act(a, k); return;
         case S_PAGE:
+            if (k != 0 && pg == 0)
+                look_abort();
+            if (k == 9) {
+                vault_open(NULL);
+                return;
+            }
             pg = k;
             siteoff = 0;
             pick_editor(NULL);
@@ -674,18 +673,21 @@ void settings_mouse(int a, int k) {
                         web_size(i);
             break;
         case S_COLOR: cfg.accent = k; break;
-        case S_THEME: cfg.light = k; break;
+        case S_THEME:
+            look_abort();
+            look_ink(k);
+            break;
         case S_WALL:
             cfg.wall = k;
             update_wall();
             break;
-        case S_ROUND: cfg.round = (cfg.round + 6) % 24; break;
+        case S_ROUND: cfg.round = CLAMP(k, 0, 32); break;
         case S_PICK: files_choose(1); return;
         case S_VIEW:
-            if (!k)
-                cfg.grid = (cfg.grid + 1) % 3;
+            if (k < 3)
+                cfg.grid = k;
             else
-                cfg.view = (cfg.view + 1) % 3;
+                cfg.view = k - 3;
             break;
         case S_FONTS: cfg.scale = cfg.scale ? 0 : 1; break;
         case S_VOLUME:
@@ -704,11 +706,11 @@ void settings_mouse(int a, int k) {
             return;
         }
         case S_STEP:
-            if (k) {
+            if (k == 1) {
                 cfg.volume = cfg.volume ? 0 : 65;
                 syscall(AS_VOLUME, cfg.volume);
-            } else
-                cfg.scroll = cfg.scroll % 3 + 1;
+            } else if (k >= 2 && k <= 4)
+                cfg.scroll = k - 1;
             break;
         case S_HIDE:
             if (k != STATUS && k >= 0 && k < 30)
@@ -740,7 +742,7 @@ void settings_mouse(int a, int k) {
             }
             files_open(k == 1 ? DL : k == 2 ? BIN : k == 5 ? INBOX : k == 6 ? OUTBOX : DOCS, 1);
             return;
-        case S_ENGINE: cfg.engine = (cfg.engine + 1) % 3; break;
+        case S_ENGINE: cfg.engine = CLAMP(k, 0, 2); break;
         case S_HOME:
             ask(STATUS, S_CHANGE, 0, "浏览器主页", "输入完整的 HTTPS 地址，留空恢复起始页。", "保存");
             askfield("主页", cfg.home);
@@ -816,7 +818,7 @@ void settings_mouse(int a, int k) {
                 toast("当前显示模式不支持更多缩放级别");
                 return;
             }
-            cfg.density = (cfg.density + 1) % 3;
+            cfg.density = CLAMP(k, 0, 2);
             set_scale();
             break;
         case S_GROUP: ask(STATUS, S_GROUP_OK, k, "恢复这一页的默认值？", sections[k], "恢复此页"); return;
@@ -825,18 +827,14 @@ void settings_mouse(int a, int k) {
             Config v = defaults;
             int g = a == S_RESETOK ? -1 : k;
             if (g < 0) {
+                look_abort();
                 cfg = v;
                 host_disconnect();
             } else if (g == 0) {
-                cfg.light = v.light;
-                cfg.accent = v.accent;
-                cfg.round = v.round;
-                cfg.wall = v.wall;
-                cfg.fit = v.fit;
-                cfg.scale = v.scale;
-                cfg.density = v.density;
-                *cfg.custom = 0;
+                look_restore();
+                return;
             } else if (g == 1) {
+                cfg.rail = v.rail;
                 cfg.top = v.top;
                 cfg.snap = v.snap;
                 cfg.peek = v.peek;
@@ -845,6 +843,7 @@ void settings_mouse(int a, int k) {
                 cfg.grid = v.grid;
                 memcpy(cfg.hide, v.hide, sizeof v.hide);
             } else if (g == 2) {
+                cfg.note_all = 0;
                 cfg.dbl = v.dbl;
                 cfg.view = v.view;
                 cfg.show_ext = v.show_ext;
@@ -888,7 +887,21 @@ void settings_mouse(int a, int k) {
     save_settings();
     files_refresh();
 }
+void settings_wheel(int n) {
+    if (pg == 9 && n)
+        vault_key(n > 0 ? GDK_KEY_Page_Down : GDK_KEY_Page_Up);
+}
 void settings_key(guint sym) {
     if (editing == &find)
         edit_key(&find, sym, ctrl, 0);
+    else if (pg == 0)
+        look_key(sym);
+    else if (pg == 9)
+        vault_key(sym);
+    else if (pg == 2 && ctrl && sym >= GDK_KEY_1 && sym <= GDK_KEY_3)
+        settings_mouse(S_STEP, sym - GDK_KEY_1 + 2);
+    else if (pg == 2 && sym >= GDK_KEY_1 && sym <= GDK_KEY_2)
+        settings_mouse(S_DBL, sym - GDK_KEY_1);
+    else if (pg == 5 && sym >= GDK_KEY_1 && sym <= GDK_KEY_3)
+        settings_mouse(S_ENGINE, sym - GDK_KEY_1);
 }

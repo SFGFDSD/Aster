@@ -234,10 +234,7 @@ static void bar(int id, Tab *t) {
             rect(k, y + 6, tw - 3, 34, 8, on ? TINT : SOFT, 1);
         if (on)
             rect(k + 10, y + 37, tw - 24, 2, 1, ACCENT, 1);
-        int sym = a->pinned ? 11 : a->quiet ? 13 : a->home ? 9 : !a->loading ? 16 : 21;
-        if (sym == 16 && !a->secure)
-            sym = 19;
-        glyph(sym, k + 17, y + 23, on ? ACCENT : DIM);
+        tab_badge(a, k + 17, y + 23, on ? ACCENT : DIM);
         label(a->title[0]  ? a->title
               : a->loading ? "载入中…"
                            : "网页",
@@ -264,7 +261,7 @@ static void bar(int id, Tab *t) {
     rect(a, y + 47, sz, 35, 8, SOFT, 1);
     if (editing == &c->address)
         border(a, y + 47, sz, 35, 8, ACCENT, .9);
-    glyph(t->secure ? 16 : t->home ? 7 : 19, a + 17, y + 65, t->secure ? ACCENT : DIM);
+    glyph(t->secure ? 16 : t->home ? 7 : 23, a + 17, y + 65, t->secure ? ACCENT : DIM);
     add_hit(W_SEC, 0, a, y + 47, 32, 35);
     if (editing == &c->address)
         edit_draw(&c->address, a + 34, y + 65, sz - 70, 14);
@@ -322,7 +319,7 @@ void paint_web(int id) {
             button(W_RELOAD, 0, "重新载入", x + w / 2 - 62, y + h / 2 + 59, 124, 37, 1);
         }
     } else {
-        web_composite(t, x, y);
+        web_composite(t);
         add_hit(W_PAGE, 0, x, y, w, h);
     }
     if (c->find) {
@@ -428,8 +425,8 @@ void web_context(int id, int a, int k) {
         }
     }
     if (a == W_PAGE && *c->link) {
-        entry(W_LINK, 1, "在新标签中打开链接");
-        entry(W_LINK, 2, "在新窗口打开链接");
+        entry(W_LINK, 1, "在新标签页中打开链接");
+        entry(W_LINK, 2, "在新窗口中打开链接");
         entry(W_LINK, 3, "复制链接地址");
         separator();
     }
@@ -609,6 +606,10 @@ void web_act(int id, int a, int k) {
         }
         case W_EDIT: web_edit(t, k); break;
         case W_LINK:
+            if (!valid_url(c->link, 1)) {
+                toast("链接已失效，请重新右键选择");
+                break;
+            }
             if (k == 3) {
                 copy_text(c->link);
                 toast("链接已复制");
@@ -681,8 +682,7 @@ void web_act(int id, int a, int k) {
             break;
         case W_ZOOM:
             if (v)
-                webkit_web_view_set_zoom_level(
-                    v, k ? CLAMP(webkit_web_view_get_zoom_level(v) + .1 * k, .5, 2.5) : 1.0);
+                web_zoom(t, k);
             break;
         case W_FULLSCREEN: fullscreen(fullpage != id); break;
         case W_MVIDEO: web_video(t); break;
@@ -722,11 +722,14 @@ void web_act(int id, int a, int k) {
             if (HTTP(t->uri)) {
                 if (!t->priv && !t->loading && !t->error)
                     entry(W_TOG, 0,
-                          app >= 0
-                              ? (popup_exception(t) >= 0 ? "撤销此应用的弹窗许可" : "允许此应用弹出窗口")
-                              : (popup_exception(t) >= 0 ? "撤销此来源的弹窗例外" : "允许此来源弹出窗口"));
-                if (app < 0)
-                    entry(W_CLEARDATA, 0, "清除此主机的临时站点数据…");
+                          app >= 0 ? (popup_exception(t) >= 0 ? "撤销此应用的弹窗许可" : "允许此应用弹出窗口")
+                                   : (popup_exception(t) >= 0 || t->allow_once ? "撤销自动弹窗许可"
+                                                                               : "允许此来源自动弹窗"));
+                if (app < 0 && !t->priv)
+                    entry(W_CLEARDATA, 0,
+                          t->error ? "站点未载入 · 检查连接" : "本站资料与权限…  ·  默认保存");
+                if (t->priv)
+                    entry(W_ABOUT, 0, "临时资料 · 关闭隐私窗口后释放");
             }
             if (app >= 0)
                 entry(W_APPDATA, 0, "管理应用数据…");
@@ -743,13 +746,7 @@ void web_act(int id, int a, int k) {
                 askfield("应用起始页 · 仅限同源", sites[app].uri);
             pick_editor(NULL);
             break;
-        case W_CLEARDATA:
-            if (k)
-                web_clear(id);
-            else
-                ask(id, W_CLEARDATA, 1, "清除此主机的临时资料？", "清理精确匹配的主机，不删除文件和收藏。",
-                    "确认清理");
-            break;
+        case W_CLEARDATA: vault_open(t); break;
         case W_TOG: grant_popup(id); break;
         case W_APPDATA:
             if (app >= 0) {

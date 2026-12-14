@@ -1,5 +1,5 @@
 #include "aster.h"
-/* Aster · fold. Native compositor with explicit focus, capture, and layers. */
+/* Aster · Night passage. Native compositor with explicit focus, capture, and layers. */
 Win windows[NWINDOW];
 int order[NWINDOW], dirty = 1, page_dirty, menu, focus, mx, my, buttons, fullpage = -1, ctrl, shift, alt,
                     caps, diagnostics, layer, ax, ay, dragging;
@@ -22,6 +22,11 @@ static Box startbox, snapbox;
 Region down;
 static Region regions[3072];
 static int nregions, overlay;
+/* The shell is a direct compositor, not a GtkWindow. Keep the launcher button
+ * in the same hit/focus model as the pointer, without a second WebKit view.
+ * Focus is transient: cancelling it must not discard the editor's selection. */
+static int star_focus;
+static const char star_name[] = "启动台与搜索";
 static Editor filter;
 static int date_min = -1, lastbtn, heldweb = -1, deskkeys;
 static int key_target(void) {
@@ -115,23 +120,23 @@ int front(void) {
 static void geometry(int i, Box b) {
     Win *w = &windows[i];
     int wmin = kind(i) == STATUS ? 670 : kind(i) == NOTES ? 380 : kind(i) == FILES ? 530 : 340;
-    w->w = CLAMP(b.w, wmin, MW());
+    w->w = CLAMP(b.w, MIN(wmin, AVW), AVW);
     w->h = CLAMP(b.h, kind(i) == STATUS ? MIN(557, AVH) : 266, AVH);
-    w->x = CLAMP(b.x, 0, MW() - w->w);
+    w->x = CLAMP(b.x, HOME_X, MW() - w->w);
     w->y = CLAMP(b.y, HOME_Y, HOME_Y + AVH - w->h);
     dirty = 1;
 }
 /* Track which half/quarter owns a snapped window. Odd widths use all pixels. */
 static Box dock_box(int dock) {
     int right = dock & 2, bottom = dock & 8;
-    int x = right ? MW() / 2 : 0;
+    int x = HOME_X + (right ? AVW / 2 : 0);
     int y = bottom ? AVH / 2 : 0;
-    return (Box){x, HOME_Y + y, right ? MW() - x : MW() / 2, (dock & 4) ? AVH / 2 : AVH - y};
+    return (Box){x, HOME_Y + y, right ? MW() - x : AVW / 2, (dock & 4) ? AVH / 2 : AVH - y};
 }
 static void reflow(int reload) {
     if (!screen || !cr)
         return;
-    display_resize(MW(), MH());
+    display_resize(hw.width, hw.height);
     cairo_identity_matrix(cr);
     cairo_scale(cr, (double)hw.width / MW(), (double)hw.height / MH());
     mx = CLAMP(hw.x * MW() / hw.width, 0, MW() - 1);
@@ -140,7 +145,7 @@ static void reflow(int reload) {
         Win *w = windows + i;
         if (!w->live)
             continue;
-        Box b = w->full   ? (Box){0, HOME_Y, MW(), AVH}
+        Box b = w->full   ? (Box){HOME_X, HOME_Y, AVW, AVH}
                 : w->dock ? dock_box(w->dock)
                           : (Box){w->x, w->y, w->w, w->h};
         geometry(i, b);
@@ -173,7 +178,7 @@ void max_win(int i) {
         w->full = 0;
     } else {
         w->saved = (Box){w->x, w->y, w->w, w->h};
-        geometry(i, (Box){0, HOME_Y, MW(), AVH});
+        geometry(i, (Box){HOME_X, HOME_Y, AVW, AVH});
         w->full = 1;
     }
     if (webwin(i))
@@ -209,7 +214,7 @@ static void initwin(int i, int k, int app) {
     STR(w->title, app >= 0 ? sites[app].name : names[k]);
     int width[] = {1096, 912, 638, 788, 862, 736}, height[] = {664, 582, 509, 556, 610, 571};
     int off = i > 5 ? (i % 3 + 1) * 23 : 0;
-    Box b = {(MW() - width[k]) / 2 + off, HOME_Y + (AVH - height[k]) / 2 + off, width[k], height[k]};
+    Box b = {HOME_X + (AVW - width[k]) / 2 + off, HOME_Y + (AVH - height[k]) / 2 + off, width[k], height[k]};
     if (app >= 0 && sites[app].saved.w)
         b = sites[app].saved;
     geometry(i, b);
@@ -248,6 +253,8 @@ void close_win(int id) {
     Win *w = windows + id;
     if (w->kind == NOTES && !note_close())
         return;
+    if (id == STATUS)
+        look_abort();
     if (heldweb == id)
         heldweb = -1;
     if (down.id == id) {
@@ -328,6 +335,7 @@ void separator(void) {
     entry(0, 0, "");
 }
 void dismiss(void) {
+    star_focus = 0;
     dlg.action = 0;
     menu = 0;
     pick_editor(NULL);
@@ -361,10 +369,12 @@ static void panel(void) {
     if (dlg.action) {
         rect(0, 0, MW(), MH(), 0, 0, .42);
         int add = dlg.action == SITE_OK ? site_extra() : 0;
-        int y = MH() / 2 - 91 - dlg.n * 34 - add / 2, x = MW() / 2 - 256;
-        plate(x, y, 512, 182 + dlg.n * 68 + add);
+        int extra = dlg.action == S_VAULT_OK ? 66 : 0;
+        int y = MH() / 2 - 91 - dlg.n * 34 - add / 2 - extra / 2, x = MW() / 2 - 256;
+        plate(x, y, 512, 182 + dlg.n * 68 + add + extra);
         label(dlg.title, x + 24, y + 32, 460, 18, 1, INK, -1);
-        label(dlg.note, x + 24, y + 72, 463, 13, 0, DIM, -1);
+        dialog_note(dlg.note, x + 24, y + (extra ? 99 : 70), extra ? 5 : 2);
+        y += extra;
         for (int i = 0; i < dlg.n; i++) {
             int a = y + 100 + i * 68;
             label(dlg.field[i], x + 24, a, 440, 12, 1, DIM, -1);
@@ -376,7 +386,7 @@ static void panel(void) {
         if (dlg.action == W_LOCAL)
             button(W_ONLY, 0, "仅此页", x + 24, b, 124, 38, 0);
         button(CANCEL, 0, "取消", x + 247, b, 92, 38, 0);
-        button(OK, 0, dlg.ok, x + 350, b, 138, 38, 1);
+        button(OK, 0, dlg.ok, x + 350, b, 138, 38, extra ? 2 : 1);
         return;
     }
     if (menu == 9) {
@@ -403,65 +413,24 @@ static void panel(void) {
         }
         return;
     }
-    int b = cfg.top ? BAR + 9 : MH() - BAR - 9;
+    int at_top = cfg.top || cfg.rail == 0;
+    int b = at_top ? HOME_Y + 9 : HOME_Y + AVH - 9;
     if (menu == 1) {
-        int x = 12, y = cfg.top ? b : b - 532;
+        int x = SIDE_RAIL ? HOME_X + 9 : cfg.rail == 4 ? 24 : 12;
+        int y = SIDE_RAIL ? 11 : at_top ? b : b - 532;
+        x = CLAMP(x, 4, MW() - 532);
+        y = CLAMP(y, 4, MH() - 536);
         plate(x, y, 528, 532);
-        logo(x + 34, y + 33, 27, ACCENT);
-        label("Aster", x + 60, y + 33, 112, 21, 1, INK, -1);
-        label("应用与文件", x + 180, y + 34, 310, 13, 0, DIM, 1);
-        edit_field(&filter, x + 22, y + 66, 484, 40, SEARCH, 0, "搜索应用，按回车查找所有文件…");
-        int ids[] = {WEB, FILES, NOTES, STATUS, BOARD, PHOTO, MOVIE, BTV, TRASH, HELPICON};
-        static const char *aliases[] = {"browser web",
-                                        "files explorer",
-                                        "notes editor text notepad",
-                                        "settings preferences",
-                                        "board tasks",
-                                        "photos pictures",
-                                        "movie video",
-                                        "bilibili",
-                                        "trash recycle bin",
-                                        "help shortcuts keyboard"};
-        int cnt = 0;
-        for (int i = 0; i < COUNT(ids) + APPCAP; i++) {
-            int s = i - COUNT(ids), k = s >= 0 ? SITE_ART(s) : ids[i];
-            if (s < 0 && (cfg.hide[0] >> k & 1) && k != STATUS)
-                continue;
-            if (s >= 0 && (!sites[s].enabled || !(sites[s].place & 2)))
-                continue;
-            const char *str = s < 0 ? names[k] : sites[s].name;
-            if (filter.value[0] && !strcasestr(str, filter.value) &&
-                (s >= 0 || !strcasestr(aliases[i], filter.value)))
-                continue;
-            int off = cnt++ - focus * 5;
-            if (off < 0 || off >= 20)
-                continue;
-            int a = x + 21 + (off % 5) * 98, z = y + 122 + (off / 5) * 86;
-            if (hit(a, z, 92, 80))
-                rect(a, z, 92, 80, 10, TINT, 1);
-            icon(k, a + 27, z + 8, 38);
-            label(str, a + 2, z + 63, 88, 13, 0, INK, 0);
-            add_hit(s < 0 ? LAUNCH : SITE_RUN, s < 0 ? k : s, a, z, 92, 80);
-        }
-        if (focus * 5 >= cnt && focus) {
-            focus = MAX(0, (cnt - 1) / 5);
-            dirty = 1;
-        }
-        if (cnt == 0)
-            label("按回车在文件中搜索", x + 34, y + 210, 460, 15, 0, DIM, 0);
-        rect(x + 22, y + 472, 484, 1, 0, LINE, 1);
-        button(LAUNCH, STATUS, "设置", x + 22, y + 485, 74, 32, 0);
-        button(POWER, 1, "重启", x + 338, y + 485, 74, 32, 0);
-        button(POWER, 0, "关机", x + 424, y + 485, 78, 32, 0);
+        paint_shelf(x, y, &filter);
         return;
     }
     if (menu == 2) {
-        int x = MW() - 353, y = cfg.top ? b : b - 384;
+        int x = SIDE_RAIL ? HOME_X + 10 : MW() - 353, y = at_top ? b : b - 384;
         plate(x, y, 340, 384);
         paint_calendar(x, y);
     }
     if (menu == 3) {
-        int x = MW() - 365, y = cfg.top ? b : b - 266;
+        int x = SIDE_RAIL ? HOME_X + 10 : MW() - 365, y = at_top ? b : b - 266;
         plate(x, y, 352, 266);
         paint_quick(x, y);
     }
@@ -480,7 +449,7 @@ static void panel(void) {
                            "Ctrl + Shift + N   新文件夹       Ctrl + F2   重命名",
                            "Ctrl + C / X / V   复制、剪切、粘贴     Ctrl + S   保存",
                            "Ctrl + Alt + D   显示与主机     Ctrl + Alt + 0   恢复分辨率",
-                           "Esc   取消    ·    仅在被捕获时用主机键释放鼠标"};
+                           "Ctrl + Esc   启动台     Ctrl + Alt + S   聚焦星标    Esc   取消"};
         for (int i = 0; i < COUNT(s); i++)
             label(s[i], x + 27, y + 78 + 29 * i, 464, 14, 0, i % 2 ? DIM : INK, -1);
         button(CANCEL, 0, "知道了", x + 383, y + 425, 110, 39, 1);
@@ -515,7 +484,7 @@ static void winbar(int i) {
  * Raising, moving and resizing always rebuild the hit map. This does not
  * suspend tasks, web processes, file operations or a partially visible view. */
 static int obscured(int id, int above) {
-    if (id == above || above < 0)
+    if (id == above || above < 0 || cfg.opacity < 100)
         return 0;
     const Win *w = windows + id, *top = windows + above;
     int edge = (top->full ? 0 : ROUND) + 14;
@@ -535,8 +504,8 @@ static void render_win(int id, int above) {
     cairo_save(cr);
     path(x, y, W, h, r);
     cairo_clip(cr);
-    rect(x, y, W, h, 0, BG, 1);
-    rect(x, y, W, CAPTION, 0, PANEL, 1);
+    rect(x, y, W, h, 0, BG, cfg.opacity * .01);
+    rect(x, y, W, CAPTION, 0, PANEL, cfg.opacity * .01);
     add_hit(RAISE, 0, x, y, W, h);
     add_hit(MOVE, 0, x, y, W, CAPTION);
     switch (w->kind) {
@@ -559,38 +528,6 @@ static void render_win(int id, int above) {
                     (j & 2) ? y + h - 10 : y - 4, 14, 14);
     }
 }
-static int track(int start, int id, int ic, const char *name, int a, int k, int len) {
-    int y = cfg.top ? 0 : MH() - BAR, on = inner(id) && id == front();
-    if (hit(start, y + 5, len, 44) || on)
-        rect(start, y + 5, len, 44, 8, on ? TINT : SOFT, 1);
-    if (len >= 68) {
-        int compact = len < 87;
-        icon(ic, start + (compact ? 5 : 9), y + (compact ? 14 : 12), compact ? 26 : 30);
-        label(name, start + (compact ? 35 : 45), y + 27, len - (compact ? 38 : 49), compact ? 12 : 13, on,
-              on ? ACCENT : INK, -1);
-    } else
-        icon(ic, start + (len - 29) / 2, y + 12, 29);
-    if (inner(id)) {
-        rect(start + 8, y + (cfg.top ? 0 : 51),
-             on                    ? len - 16
-             : windows[id].visible ? 21
-                                   : 7,
-             3, 1, on ? ACCENT : DIM, 1);
-        if (!windows[id].visible)
-            border(start + 4, y + 6, len - 8, 41, 7, DIM, .36);
-        if (on) {
-            cairo_move_to(cr, start + 5, y + 7);
-            cairo_line_to(cr, start + 14, y + 7);
-            cairo_line_to(cr, start + 5, y + 16);
-            cairo_close_path(cr);
-            color(ACCENT, 1);
-            cairo_fill(cr);
-        }
-    } else
-        rect(start + 9, y + 43, 8, 2, 0, DIM, .6);
-    add_hit(a, k, start, y, len, 54);
-    return start + len + 4;
-}
 void facet(int x, int y, int n) {
     cairo_move_to(cr, x, y + n);
     cairo_line_to(cr, x + n, y);
@@ -600,80 +537,14 @@ void facet(int x, int y, int n) {
     color(ACCENT, .94);
     cairo_fill(cr);
 }
-static void rail(void) {
-    int y = cfg.top ? 0 : MH() - BAR;
-    layer = -1;
-    rect(0, y, MW(), BAR, 0, PANEL, 1);
-    rect(0, y + (cfg.top ? 53 : 0), MW(), 1, 0, LINE, 1);
-    add_hit(RAISE, 0, 0, y, MW(), BAR);
-    rect(11, y + 8, 97, 38, 7, menu == 1 || hit(11, y + 8, 97, 38) ? TINT : SOFT, 1);
-    facet(11, y + 8, 5);
-    logo(33, y + 27, 25, ACCENT);
-    label("Aster", 51, y + 27, 55, 15, 1, INK, -1);
-    add_hit(STARTER, 0, 10, y + 5, 99, 44);
-    int count = 0;
-    int pinned[] = {WEB, FILES, NOTES, BOARD, STATUS, PHOTO};
-    int used[NWINDOW] = {0};
-    for (int j = 0; j < COUNT(pinned); j++)
-        if (!(cfg.hide[2] >> pinned[j] & 1)) {
-            used[pinned[j]] = 1;
-            count++;
-        }
-    for (int i = 0; i < APPCAP; i++)
-        if (sites[i].enabled && (sites[i].place & 4)) {
-            int j = web_app_running(i);
-            if (j >= 0)
-                used[j] = 1;
-            count++;
-        }
-    for (int i = 0; i < NWINDOW; i++)
-        if (windows[i].live && !used[i])
-            count++;
-    int overflow = count * 40 > MW() - 403;
-    int width = CLAMP((MW() - 412) / MAX(count, 1) - 5, 36, 109), x = 123;
-    int end = MW() - 276 - (overflow ? 46 : 0);
-    for (int j = 0; j < COUNT(pinned); j++) {
-        int k = pinned[j];
-        if (!used[k])
-            continue;
-        x = track(x, windows[k].live ? k : -1, k, names[k], windows[k].live ? TASK : LAUNCH, k, width);
-    }
-    for (int i = 0; i < APPCAP; i++)
-        if (sites[i].enabled && (sites[i].place & 4)) {
-            int j = web_app_running(i);
-            if (x + width > end)
-                break;
-            x = track(x, j, SITE_ART(i), sites[i].name, j >= 0 ? TASK : SITE_RUN, j >= 0 ? j : i, width);
-        }
-    for (int i = 0; i < NWINDOW; i++)
-        if (windows[i].live && !used[i] && x + width <= end) {
-            Win *w = &windows[i];
-            x = track(x, i, w->app >= 0 ? SITE_ART(w->app) : w->kind, w->title, TASK, i, width);
-        }
-    if (overflow)
-        tool(SWITCHER, 0, 8, end + 2, y + 7, 40, 0);
-    x = MW() - 265;
-    rect(x, y + 14, 1, 26, 0, LINE, 1);
-    label(caps ? "ABC" : "abc", x + 10, y + 27, 35, 13, 1, caps ? ACCENT : DIM, 0);
-    glyph(14, x + 66, y + 27, DIM);
-    dot(x + 73, y + 21, 3, hw.ip ? 0x42cc93 : DANGER, 1);
-    glyph(hw.pcm && hw.volume ? 12 : 13, x + 104, y + 26, INK);
-    add_hit(FAST, 0, x + 48, y, 84, 54);
-    char tm[72];
-    display_time(tm, sizeof tm, time(NULL), 0);
-    label(tm, x + 123, y + 18, 118, 14, 1, INK, 0);
-    FMT(tm, "%04d / %02d / %02d", date.tm_year + 1900, date.tm_mon + 1, date.tm_mday);
-    label(tm, x + 125, y + 36, 114, 11, 0, DIM, 0);
-    add_hit(CALENDAR, 0, x + 133, y, 114, 54);
-    rect(MW() - 10, y + 9, 3, 36, 1, hoverpeek ? ACCENT : LINE, 1);
-    add_hit(DESKSHOW, 0, MW() - 17, y, 17, BAR);
-}
 /* Hover labels are painted by the compositor, never as web content. */
 static uint64_t hint_at;
 static int tip;
 static const char *hint(Region q) {
     switch (q.a) {
-        case STARTER: return "应用与搜索";
+        case STARTER: return star_name;
+        case SWITCHER: return "切换运行中的窗口";
+        case TASK_PAGE: return "下一组应用 · 也可用滚轮翻页";
         case FAST: return "声音、网络与快捷控制";
         case TASK: return inner(q.k) ? windows[q.k].title : NULL;
         case LAUNCH: return q.k >= 0 && q.k < ICON_N ? names[q.k] : NULL;
@@ -708,10 +579,26 @@ static const char *hint(Region q) {
     }
 }
 static void paint_hint(void) {
-    if (!tip || menu || dlg.action || fullpage >= 0 || *notice || hoverpeek || buttons || editing)
+    if ((!tip && !star_focus) || menu || dlg.action || fullpage >= 0 || buttons)
         return;
     Region q = target();
+    if (star_focus) {
+        int i = nregions - 1;
+        while (i >= 0 && regions[i].a != STARTER)
+            i--;
+        if (i < 0)
+            return;
+        q = regions[i];
+        border(q.b.x + 1, q.b.y + 1, q.b.w - 2, q.b.h - 2, MIN(9, ROUND), ACCENT, 1);
+        border(q.b.x + 3, q.b.y + 3, q.b.w - 6, q.b.h - 6, MIN(8, ROUND), ACCENT, .72);
+    } else if (*notice || hoverpeek || (editing && q.a != STARTER))
+        return;
     const char *s = hint(q);
+    char description[132];
+    if (q.a == STARTER) {
+        FMT(description, "%s  ·  %s", s, star_focus ? "回车打开   Esc 返回" : "Ctrl + Esc");
+        s = description;
+    }
     if (!s || !*s)
         return;
     int w = MIN(measure(s, 13, 0) + 24, 340), x = CLAMP(q.b.x + (q.b.w - w) / 2, 3, MW() - w - 3),
@@ -727,34 +614,13 @@ static void frame(void) {
     page_dirty = 0;
     if (!dirty && !page)
         return;
-    if (!dirty && !tip && webwin(id) && page == (1 << id) && !menu && !dlg.action && !*notice && !peek &&
-        !dragging && !files_jobs()) {
+    if (!dirty && !tip && !star_focus && webwin(id) && page == (1 << id) && !menu && !dlg.action &&
+        !*notice && !peek && !dragging && !files_jobs()) {
         Tab *t = view_for(id);
-        Box b = wb(id);
-        if (!web_overlay(id) && t && t->ready && !t->error && !t->home && b.w == t->w && b.h == t->h) {
-            if (!density() && web_present(t, b.x, b.y))
-                return;
-            /* Scale only the changed region, preserving the same coordinate transform
-    and bilinear source origin as in the full desktop compositor. */
-            if (density() && t->frame && t->update.w > 0 && t->update.h > 0) {
-                Box u = t->update;
-                int a = MAX(0, u.x - 2), d = MAX(0, u.y - 2), w = MIN(t->w, u.x + u.w + 2) - a,
-                    h = MIN(t->h, u.y + u.h + 2) - d;
-                if (w > 0 && h > 0) {
-                    CLIP(b.x + a, b.y + d, w, h);
-                    web_composite(t, b.x, b.y);
-                    ENDCLIP;
-                    cairo_surface_flush(screen);
-                    int x = (b.x + a) * hw.width / MW(), y = (b.y + d) * hw.height / MH();
-                    int r = MIN(hw.width, (b.x + a + w) * hw.width / MW() + 1),
-                        z = MIN(hw.height, (b.y + d + h) * hw.height / MH() + 1);
-                    int stride = cairo_image_surface_get_stride(screen) / 4;
-                    syscall(AS_PRESENT, (uint32_t *)cairo_image_surface_get_data(screen) + y * stride + x,
-                            stride, x, y, r - x, z - y);
-                    return;
-                }
-            }
-        }
+        Box b = web_pixels(wb(id));
+        if (!web_overlay(id) && t && t->ready && !t->error && !t->home && b.w == t->w && b.h == t->h &&
+            web_present(t, b.x, b.y))
+            return;
     }
     dirty = 0;
     nregions = 0;
@@ -769,7 +635,7 @@ static void frame(void) {
         if (!peek)
             for (int i = 0; i < NWINDOW; i++)
                 render_win(order[i], id);
-        rail();
+        paint_rail(hoverpeek);
         if (snap) {
             rect(snapbox.x + 7, snapbox.y + 7, snapbox.w - 14, snapbox.h - 14, ROUND, ACCENT, .15);
             border(snapbox.x + 7, snapbox.y + 7, snapbox.w - 14, snapbox.h - 14, ROUND, ACCENT, .9);
@@ -788,6 +654,7 @@ static void frame(void) {
     cairo_surface_flush(screen);
     syscall(AS_PRESENT, cairo_image_surface_get_data(screen), cairo_image_surface_get_stride(screen) / 4, 0,
             0, hw.width, hw.height);
+    style_presented();
 }
 static void peek_desktop(void) {
     deskkeys = 0;
@@ -806,10 +673,10 @@ static void peek_desktop(void) {
 }
 static void key_to_field(guint, int);
 static int dialog_readonly(void) {
-    return dlg.action == CANCEL || dlg.action == S_VOLUMEINFO || dlg.action == S_PERM_OK ||
-           dlg.action == F_DEFLINK || dlg.action == W_LOCAL || dlg.action == SITE_SWITCH ||
-           dlg.action == SITE_UPDATE_OK || dlg.action == SITE_REMOVE || dlg.action == S_SNAP_OK ||
-           dlg.action == W_APPDATA;
+    return dlg.action == S_VAULT_OK || dlg.action == CANCEL || dlg.action == S_VOLUMEINFO ||
+           dlg.action == S_PERM_OK || dlg.action == F_DEFLINK || dlg.action == W_LOCAL ||
+           dlg.action == SITE_SWITCH || dlg.action == SITE_UPDATE_OK || dlg.action == SITE_REMOVE ||
+           dlg.action == S_SNAP_OK || dlg.action == W_APPDATA;
 }
 void act(int id, int a, int k) {
     int m = menu;
@@ -840,10 +707,15 @@ void act(int id, int a, int k) {
         case STARTER:
             if (m != 1) {
                 menu = 1;
-                focus = 0;
+                shelf_first();
                 edit_set(&filter, "", 0);
                 pick_editor(&filter);
             }
+            break;
+        case TASK_PAGE: task_scroll(k); break;
+        case SHELF_PAGE:
+            menu = 1;
+            shelf_scroll(k);
             break;
         case SWITCHER:
             popup(-1, 270);
@@ -852,6 +724,8 @@ void act(int id, int a, int k) {
                 if (windows[j].live)
                     entry(RETURNTO, j, windows[j].title);
             }
+            if (!nmenu)
+                entry(STARTER, 0, "没有打开的窗口 · 前往启动台");
             break;
         case RETURNTO: active_win(k); break;
         case DESKGRID: clear_grid(); break;
@@ -886,8 +760,19 @@ void act(int id, int a, int k) {
                 toast("请先等下载与文件任务结束");
                 return;
             }
-            if (!note_close() || site_shutdown(k))
+            look_abort();
+            if (vault_pending()) {
+                toast("请等网站资料核验完成");
                 return;
+            }
+            if (!note_close() || site_shutdown(k) || profile_power(k))
+                return;
+            /* fall through */
+        case COMMIT_POWER:
+            if (files_jobs() || downloads_busy() || note_pending()) {
+                toast("任务已变化，请确认后重试");
+                return;
+            }
             save_site_windows();
             int browser_ok = web_save();
             save_settings();
@@ -932,6 +817,17 @@ void act(int id, int a, int k) {
             break;
         }
         case EDIT_DLG:
+            if (dialog_readonly() &&
+                (dlg.action == S_VAULT_OK || (dlg.id == STATUS && dlg.action == CANCEL))) {
+                /* Viewing a name or a quota must not put it onto a possibly
+                 * shared clipboard. Only explicit Ctrl+C copies selections. */
+                if (editing != dlg.inputs + k) {
+                    dlg.cur = k;
+                    pick_editor(dlg.inputs + k);
+                    edit_all(editing);
+                }
+                break;
+            }
             if (dialog_readonly()) {
                 copy_text(ARG(k));
                 toast("已复制");
@@ -961,13 +857,13 @@ static void move_window(void) {
         b.y += dy;
         snap = 0;
         if (cfg.snap) {
-            int l = mx<11, r = mx> MW() - 12, t = my < HOME_Y + 10, bot = my >= HOME_Y + AVH - 11;
+            int l = mx<HOME_X + 11, r = mx> MW() - 12, t = my < HOME_Y + 10, bot = my >= HOME_Y + AVH - 11;
             if (l || r) {
                 snap = 2;
                 snapbox = dock_box((r ? 2 : 1) | (t ? 4 : bot ? 8 : 0));
             } else if (t) {
                 snap = 1;
-                snapbox = (Box){0, HOME_Y, MW(), AVH};
+                snapbox = (Box){HOME_X, HOME_Y, AVW, AVH};
             }
         }
     } else {
@@ -1070,6 +966,18 @@ static void right(Region q) {
 }
 static uint64_t prevclick;
 static int prevwin, field_anchor;
+static struct {
+    uint64_t ms;
+    int id, a, k, x, y;
+    Editor *editor;
+} tap;
+static int second_press(Region r, uint64_t ms) {
+    int same = !shift && !ctrl && !alt && tap.ms && ms >= tap.ms && ms - tap.ms < 430 && r.id == tap.id &&
+               r.a == tap.a && r.k == tap.k && r.editor == tap.editor && abs(mx - tap.x) <= 4 &&
+               abs(my - tap.y) <= 4;
+    tap = (typeof(tap)){same || shift || ctrl ? 0 : ms, r.id, r.a, r.k, mx, my, r.editor};
+    return same;
+}
 static void start_field(Region q) {
     Editor *e = q.editor;
     int prior = editing == e;
@@ -1099,6 +1007,10 @@ static void input(Event *e) {
     buttons = e->buttons;
     Region q = target();
     int i = q.id, press = buttons & ~old, up = old & ~buttons;
+    if (star_focus && (press || e->delta)) {
+        star_focus = 0;
+        dirty = 1;
+    }
     if (diagnostics && e->type == 3)
         fprintf(stderr, "[input] %d,%d btn=%d win=%d a=%d k=%d\n", mx, my, buttons, i, q.a, q.k);
     if (!menu && !dlg.action && q.a == DESKSHOW && cfg.peek && !buttons) {
@@ -1109,8 +1021,11 @@ static void input(Event *e) {
         hoverpeek = peek = 0;
         dirty = 1;
     }
-    if (press)
+    if (press) {
         web_cancel_context();
+        if (press != 1 || (!q.editor && q.a != N_BODY))
+            tap.ms = 0;
+    }
     if (heldweb >= 0) {
         web_mouse(heldweb, e);
         if (!buttons)
@@ -1122,12 +1037,16 @@ static void input(Event *e) {
         if (dlg.action)
             return;
         if (menu == 1) {
-            focus = CLAMP(focus + n, 0, 3);
+            shelf_scroll(n);
             dirty = 1;
             return;
         }
         if (menu)
             return;
+        if (i < 0 && (q.a == TASK_PAGE || q.a == TASK || q.a == SITE_RUN || q.a == LAUNCH)) {
+            task_scroll(n);
+            return;
+        }
         if (q.a == W_PAGE) {
             Event ev = *e;
             ev.delta = n > 0 ? 1 : -1;
@@ -1135,7 +1054,9 @@ static void input(Event *e) {
                 web_mouse(i, &ev);
             return;
         }
-        if (filewin(i))
+        if (i == STATUS)
+            settings_wheel(n);
+        else if (filewin(i))
             files_pointer(i, 3, n, q.k);
         else if (webwin(i))
             web_scroll(i, n);
@@ -1194,11 +1115,16 @@ static void input(Event *e) {
             return;
         }
         if (q.editor) {
+            int twice = second_press(q, e->ms);
             start_field(q);
+            if (twice)
+                edit_all(q.editor);
             return;
         }
         if (q.a == N_BODY) {
             note_pointer(shift, 0);
+            if (second_press(q, e->ms))
+                note_double();
             return;
         }
         if (q.a >= F_BG && q.a <= F_VSCROLL)
@@ -1211,6 +1137,8 @@ static void input(Event *e) {
         int a = down.a, id = down.id, k = down.k;
         if (abs(mx - ax) >= 4 || abs(my - ay) >= 4)
             dragging = 1;
+        if (dragging)
+            tap.ms = 0;
         if (dragging && (a == MOVE || a == RESIZE))
             move_window();
         if (down.editor) {
@@ -1233,9 +1161,9 @@ static void input(Event *e) {
                     geometry(id, snapbox);
                     windows[id].full = snap == 1;
                     windows[id].dock = snap == 1 ? 0
-                                                 : (snapbox.x ? 2 : 1) | (snapbox.y > HOME_Y ? 8
-                                                                          : snapbox.h < AVH  ? 4
-                                                                                             : 0);
+                                                 : (snapbox.x > HOME_X ? 2 : 1) | (snapbox.y > HOME_Y ? 8
+                                                                                   : snapbox.h < AVH  ? 4
+                                                                                                      : 0);
                 }
                 if (webwin(id))
                     web_size(id);
@@ -1243,10 +1171,13 @@ static void input(Event *e) {
             } else if (dragging && a == W_TAB && q.a == W_TAB && q.id == id)
                 web_act(id, W_ORDER, q.k);
             else if (a == MOVE && id == q.id) {
-                if (prevwin == id && hw.uptime - prevclick < 370)
+                if (prevwin == id && hw.uptime - prevclick < 370) {
                     max_win(id);
-                prevwin = id;
-                prevclick = hw.uptime;
+                    prevwin = -1;
+                } else {
+                    prevwin = id;
+                    prevclick = hw.uptime;
+                }
             } else if (!dragging && q.a == a && q.k == k && q.id == id)
                 act(id, a, k);
         }
@@ -1289,21 +1220,20 @@ static void key_to_field(guint sym, int code) {
     if (dlg.action) {
         if (sym == GDK_KEY_Return)
             act(-1, OK, 0);
-        else if (sym == GDK_KEY_Tab && dlg.n)
-            act(-1, EDIT_DLG, (dlg.cur + 1) % dlg.n);
-        else if (editing && (!dialog_readonly() ||
-                             (ctrl && (gdk_keyval_to_lower(sym) == 'a' || gdk_keyval_to_lower(sym) == 'c'))))
+        else if ((sym == GDK_KEY_Tab || sym == GDK_KEY_ISO_Left_Tab) && dlg.n) {
+            int k = editing ? (dlg.cur + (shift ? dlg.n - 1 : 1)) % dlg.n : 0;
+            dlg.cur = k;
+            pick_editor(dlg.inputs + k);
+            edit_all(editing);
+        } else if (editing &&
+                   (!dialog_readonly() || sym == GDK_KEY_Left || sym == GDK_KEY_Right ||
+                    sym == GDK_KEY_Home || sym == GDK_KEY_End ||
+                    (ctrl && (gdk_keyval_to_lower(sym) == 'a' || gdk_keyval_to_lower(sym) == 'c'))))
             edit_key(editing, sym, ctrl, 0);
         return;
     }
     if (menu == 1) {
-        if (sym == GDK_KEY_Return) {
-            dismiss();
-            files_act(-1, F_GLOBAL, 0);
-        } else {
-            edit_key(&filter, sym, ctrl, 0);
-            focus = 0;
-        }
+        shelf_key(sym, &filter);
         return;
     }
     if (menu)
@@ -1351,6 +1281,47 @@ static void keyboard(Event *e) {
         return;
     }
     web_cancel_context();
+    tap.ms = 0;
+    /* PS/2 S, independent of Caps Lock. Explicit focus never types into
+     * the previously focused field. Ctrl+Esc remains the direct shortcut. */
+    if (ctrl && alt && !shift && code == 31 && !menu && !dlg.action && !buttons && !down.a && fullpage < 0) {
+        peek = hoverpeek = 0;
+        star_focus = dirty = 1;
+        if (diagnostics)
+            fprintf(stderr, "[shell] star focused\n");
+        return;
+    }
+    if (star_focus) {
+        if (menu || dlg.action || fullpage >= 0) {
+            star_focus = 0;
+            dirty = 1;
+        } else if (sym == GDK_KEY_Escape && !ctrl) {
+            star_focus = 0;
+            dirty = 1;
+            if (diagnostics)
+                fprintf(stderr, "[shell] star cancelled\n");
+            return;
+        } else if (!ctrl && !alt &&
+                   (sym == GDK_KEY_Return || sym == GDK_KEY_KP_Enter || sym == GDK_KEY_space)) {
+            star_focus = 0;
+            if (diagnostics)
+                fprintf(stderr, "[shell] star activated\n");
+            act(-1, STARTER, 0);
+            return;
+        } else if (!(ctrl && !alt && !shift && sym == GDK_KEY_Escape))
+            return;
+    }
+    if (ctrl && !alt && !shift && sym == GDK_KEY_Escape && !dlg.action && !down.a) {
+        if (menu == 1)
+            dismiss();
+        else {
+            dismiss();
+            if (fullpage >= 0)
+                fullscreen(0);
+            act(-1, STARTER, 0);
+        }
+        return;
+    }
     if (sym == GDK_KEY_Escape) {
         if (menu == 9 && !dlg.action) {
             menu = 0;
@@ -1371,6 +1342,10 @@ static void keyboard(Event *e) {
                 files_pointer(down.id, 4, 0, 0);
             down.a = dragging = snap = 0;
             dirty = 1;
+            return;
+        }
+        if (id == STATUS && look_dirty()) {
+            look_abort();
             return;
         }
         if (files_cancel_selection(id))
@@ -1451,6 +1426,10 @@ static void keyboard(Event *e) {
         fullscreen(fullpage < 0);
         return;
     }
+    if (!menu && !editing && !ctrl && !alt && sym == GDK_KEY_slash && (id == DESK || id < 0)) {
+        act(-1, STARTER, 0);
+        return;
+    }
     if (ctrl && code == 48 && !webwin(id)) {
         dismiss();
         launch(BOARD);
@@ -1529,7 +1508,8 @@ static gboolean run(gpointer data) {
         peek = dirty = 1;
     if (hint_at && hw.uptime >= hint_at) {
         hint_at = 0;
-        if (!buttons && !menu && !dlg.action && fullpage < 0 && !editing && hint(target()))
+        if (!buttons && !menu && !dlg.action && fullpage < 0 && (!editing || target().a == STARTER) &&
+            hint(target()))
             tip = dirty = 1;
     }
     Event e;
@@ -1562,7 +1542,7 @@ int main(void) {
     my = hw.y;
     for (int i = 0; i < NWINDOW; i++)
         order[i] = i, windows[i].kind = -1, windows[i].app = -1, windows[i].selected = -1;
-    if (display_start(MW(), MH()) < 0)
+    if (display_start(hw.width, hw.height) < 0)
         return 2;
     g_set_prgname("aster");
     g_set_application_name("Aster");
@@ -1583,7 +1563,7 @@ int main(void) {
         toast(hw.fs_health == 1 ? "使用可读的一代 · 只读保护，先备份再离线恢复"
                                 : "个人卷异常，已锁定写入，请从副本恢复");
     run(NULL);
-    fprintf(stderr, "[Aster] desktop ready %dx%d · 0.10.1 Fold\n", MW(), MH());
+    fprintf(stderr, "[Aster] desktop ready %dx%d · 0.11.0 Inlet\n", MW(), MH());
     g_timeout_add(13, run, NULL);
     gtk_main();
     return 0;

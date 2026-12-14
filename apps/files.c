@@ -618,10 +618,7 @@ static void open_i(int id, int i) {
                 return;
             }
             cairo_surface_destroy(s);
-            cfg.wall = 6;
-            STR(cfg.custom, p);
-            save_settings();
-            update_wall();
+            look_picture(p);
         }
         if (op == PICK_ONE || op >= 4)
             web_file_result(p);
@@ -715,10 +712,10 @@ static void targetbox(Folder *f, Item *t, int i, Box b) {
 static void desktop(void) {
     Folder *f = folders + DESK;
     int cw = 84 + cfg.grid * 12, ch = 82 + cfg.grid * 11, rows = MAX(1, (AVH - 20) / ch),
-        cols = MAX(1, (MW() - 18) / cw), slots = cols * rows;
-    f->area = (Box){0, HOME_Y, MW(), AVH};
+        cols = MAX(1, (AVW - 18) / cw), slots = MIN(256, cols * rows);
+    f->area = (Box){HOME_X, HOME_Y, AVW, AVH};
     f->cols = rows;
-    add_hit(F_BG, 0, 0, HOME_Y, MW(), AVH);
+    add_hit(F_BG, 0, HOME_X, HOME_Y, AVW, AVH);
     if (cfg.clock) {
         char s[88];
         int x = MW() - 295, y = HOME_Y + 55;
@@ -750,7 +747,7 @@ static void desktop(void) {
             used[idx] = 1;
             t->cell = idx++;
         }
-        int a = 12 + cw * (t->cell / rows), b = HOME_Y + 16 + ch * (t->cell % rows);
+        int a = HOME_X + 12 + cw * (t->cell / rows), b = HOME_Y + 16 + ch * (t->cell % rows);
         int w = cw - 8;
         targetbox(f, t, i, (Box){a, b, w, ch - 9});
         if (t->selected || hit(a, b, w, ch - 9)) {
@@ -1603,10 +1600,7 @@ void files_act(int id, int a, int k) {
             break;
         case F_WALL:
             if (t) {
-                cfg.wall = 6;
-                STR(cfg.custom, t->path);
-                save_settings();
-                update_wall();
+                look_picture(t->path);
             }
             break;
         case F_CUT:
@@ -1859,7 +1853,7 @@ static void drop_selection(int id, int i) {
             break;
         }
     }
-    if (dst < 0 && hit(0, HOME_Y, MW(), AVH))
+    if (dst < 0 && hit(HOME_X, HOME_Y, AVW, AVH))
         dst = DESK;
     if (!filewin(dst)) {
         toast("请拖到文件夹或桌面");
@@ -1876,8 +1870,8 @@ static void drop_selection(int id, int i) {
         }
     }
     if (id == DESK && dst == id && EQ(dest, DESKTOP)) {
-        int cw = 84 + cfg.grid * 12, ch = 82 + cfg.grid * 11, rows = f->cols, cols = MAX(1, (MW() - 18) / cw);
-        int shiftx = CLAMP((mx - 12) / cw, 0, cols - 1) - firstcell / rows,
+        int cw = 84 + cfg.grid * 12, ch = 82 + cfg.grid * 11, rows = f->cols, cols = MAX(1, (AVW - 18) / cw);
+        int shiftx = CLAMP((mx - HOME_X - 12) / cw, 0, cols - 1) - firstcell / rows,
             shifty = CLAMP((my - HOME_Y - 16) / ch, 0, rows - 1) - firstcell % rows;
         int use[256] = {};
         for (int j = 0; j < total(f); j++) {
@@ -2103,7 +2097,7 @@ void job_ui(void) {
                 break;
             }
         }
-        if (!filewin(dst) || !hit(0, HOME_Y, MW(), AVH))
+        if (!filewin(dst) || !hit(HOME_X, HOME_Y, AVW, AVH))
             STR(b, "此处不能放置");
         else {
             Folder *g = folders + dst;

@@ -60,8 +60,11 @@
 #define TINT theme.tint
 #define DANGER theme.danger
 #define ROUND cfg.round
-#define HOME_Y (cfg.top ? BAR : 0)
-#define AVH (MH() - BAR)
+#define SIDE_RAIL (cfg.rail == 2 || cfg.rail == 5)
+#define HOME_X (cfg.rail == 2 ? 64 : cfg.rail == 5 ? CLAMP(MW() - 670, 96, 176) : 0)
+#define HOME_Y (cfg.rail == 0 ? 36 : cfg.rail == 3 ? BAR : 0)
+#define AVH (MH() - HOME_Y - (SIDE_RAIL || cfg.rail == 3 ? 0 : cfg.rail == 1 ? BAR : 74))
+#define AVW (MW() - HOME_X)
 #define CLIP(X, Y, W, H)                                                                                     \
     do {                                                                                                     \
         cairo_save(cr);                                                                                      \
@@ -121,9 +124,11 @@ typedef struct {
         snap, peek, speed, scroll, invert, share_text, days, search, restore, zoom, scale, compact, fit,
         engine, history, density, bar, block, download, hide[3], cw[4], co[4], sort, reverse, quick, recent,
         openhtml, clock, reduce, sticky;
+    int look, pack, rail, launcher, opacity, tight, labels, fixedwall, note_all;
+    int fixedpack;
     char custom[512], home[512];
 } Config;
-_Static_assert(sizeof(Config) == 1232 && offsetof(Config, share_text) == 76, "Prefs v905/v906 layout");
+_Static_assert(sizeof(Config) == 1272 && offsetof(Config, share_text) == 76, "0.11.0 fresh profile");
 typedef struct {
     int enabled, id, place, glyph;
     Box saved;
@@ -134,7 +139,8 @@ typedef struct {
 typedef struct {
     GtkWidget *window;
     WebKitWebView *view;
-    cairo_surface_t *frame;
+    cairo_surface_t *frame, *badge;
+    uint64_t activated, badge_ticket;
     Box damage, update;
     int w, h, ready, loading, invalid, painted, back, forward, progress, error, native_video;
     gint64 last_paint;
@@ -146,6 +152,9 @@ typedef struct {
     int busy, seeded, wantsave, nav, started;
     uint64_t deadline, entry_id, folder_id, grant;
     int single, has_document, posted, mouse;
+    int allow_once, payload_claimed;
+    int web_scale;
+    double user_zoom;
 } Tab;
 typedef struct {
     Box b;
@@ -218,6 +227,18 @@ static inline Box wb(int id) {
     return fullpage == id ? (Box){0, 0, MW(), MH()}
                           : (Box){w->x + 1, w->y + top(id), w->w - 2, w->h - top(id) - 1};
 }
+/* The browser paints DEVICE pixels like the Pango labels. Keep a stable
+ * backing size when the window is dragged across fractional positions. */
+static inline Box web_pixels(Box b) {
+    if (density()) {
+        double sx = (double)hw.width / MW(), sy = (double)hw.height / MH();
+        b.w = (int)lround(b.w * sx);
+        b.h = (int)lround(b.h * sy);
+        b.x = MIN((int)lround(b.x * sx), hw.width - b.w);
+        b.y = MIN((int)lround(b.y * sy), hw.height - b.h);
+    }
+    return b;
+}
 static inline uint64_t stamp(void) {
     return g_get_monotonic_time() / 1000;
 }
@@ -236,6 +257,7 @@ enum {
     CALENDAR,
     POWER,
     POWERNOW,
+    COMMIT_POWER,
     HELP,
     DESKSHOW,
     TEXT_CMD,
@@ -260,6 +282,8 @@ enum {
     SITE_SWITCH,
     DESKGRID,
     SEARCH,
+    TASK_PAGE,
+    SHELF_PAGE,
     SHCMD,
     SITE_FORCE,
     SWITCHER,
@@ -385,6 +409,11 @@ enum {
     S_FOLLOW,
     S_RESOLUTION,
     S_HOSTTEXT,
+    S_VAULT,
+    S_VAULT_OK,
+    S_LOOK,
+    S_LOOK_OK,
+    S_DBL,
     W0 = 300,
     W_PAGE,
     W_TAB,
@@ -608,7 +637,7 @@ void job_ui(void);
 int web_present(Tab *, int, int);
 Tab *view_for(int);
 void web_tick(void);
-void web_composite(Tab *, int, int);
+void web_composite(Tab *);
 void web_size(int);
 void web_focus(int);
 int web_input_wait(void);
@@ -658,3 +687,47 @@ void site_discard(int);
 void site_barrier(void);
 int site_count(void);
 #define ARG(n) dlg.inputs[n].value
+
+int profile_power(int mode);
+void tab_badge(Tab *, int, int, unsigned);
+
+void vault_open(Tab *t);
+void vault_paint(int x, int y, int w, int h);
+void vault_act(int a, int k);
+void vault_tick(void);
+void vault_key(guint);
+void settings_wheel(int n);
+void dialog_note(const char *s, int x, int y, int lines);
+int vault_pending(void);
+int popup_index(const char *uri);
+const char *popup_list(int i);
+int popup_mode(const char *uri);
+void popup_for_site(const char *uri, int mode, Tab *t);
+
+void type_layout(PangoLayout *p);
+void ink_origin(double, double);
+void ink_show(PangoLayout *p);
+void edit_segment(Editor *);
+void note_double(void);
+int art_icon(int pack, int id, int x, int y, int size);
+void art_metrics(int elapsed);
+void style_presented(void);
+void look_abort(void);
+void look_picture(const char *path);
+
+void look_saved_config(Config *out);
+void look_paint(int, int, int, int);
+void look_act(int, int);
+void look_restore(void);
+void look_ink(int);
+const char *rail_name(int);
+const char *shelf_name(void);
+int look_dirty(void);
+void look_key(guint);
+
+void paint_rail(int hoverpeek);
+void task_scroll(int n);
+void paint_shelf(int x, int y, Editor *filter);
+void shelf_scroll(int n);
+void shelf_first(void);
+void shelf_key(guint sym, Editor *filter);

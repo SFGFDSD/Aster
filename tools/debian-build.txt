@@ -48,4 +48,6 @@ seabios
 7zip
 zip
 libwebp-dev
+libsqlite3-dev
+socat
 openssl

@@ -39,6 +39,7 @@ def stage(w, src):
 def update(w):
     here = Path(__file__).resolve().parents[1]
     a = w / "root/system"
+    (a/"Release").write_bytes(b"0.11.0\n")
     shutil.copyfile(w / "aster", a / "aster")
     (a / "aster").chmod(0o755)
     shutil.copyfile(w / "libgstastersink.so", a / "gst/libgstastersink.so")
@@ -47,9 +48,11 @@ def update(w):
     for src in (w / "media").glob("*.png"):
         shutil.copyfile(src, a / "media" / src.name)
     from PIL import Image
+    for art in (here / "artwork/source").glob("*.png"):
+        shutil.copyfile(art, a / "media" / art.name)
 
     (a / "previews").mkdir(exist_ok=True)
-    for name in ["Inlet", "Sirocco", "Cobalt", "Pearl", "Moss", "Tide"]:
+    for name in ["Inlet", "Sirocco", "Cobalt", "Pearl", "Moss", "Tide", "Bits", "Map", "Pop", "Orbit"]:
         with Image.open(a / "media" / (name + ".png")) as im:
             im.convert("RGB").resize((240, 150), Image.Resampling.LANCZOS).save(
                 a / "previews" / (name + ".png")

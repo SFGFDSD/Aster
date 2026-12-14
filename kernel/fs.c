@@ -119,6 +119,21 @@ Node *newnode(const char *name, int mode, int kind) {
  * The exception only applies to new, kernel-tagged files in the reserved
  * app store. Nothing imported or previously persistent is reclassified. */
 static int wal_index(const char *name) {
+    /* SQLite reconstructs this index after boot. Only newly-created -shm
+     * companions of a real SQLite file, below our own reserved directory.
+     * Never promote user data, a user .blob, or WAL contents to shared RAM. */
+    if (prefix(name, DOCS AS_PROFILE "/")) {
+        int n = strlen(name);
+        if (n >= MAXPATH || !equ(name + n - 4, "-shm"))
+            return 0;
+        char main[MAXPATH];
+        cpy(main, name, sizeof(main));
+        main[n - 4] = 0;
+        Node *db = lookup(main);
+        return db && S_ISREG(db->mode) &&
+               (equ(main + n - 12, ".sqlite3") || equ(main + n - 11, ".sqlite") || equ(main + n - 7, ".db") ||
+                equ(main + n - 17, ".localstorage"));
+    }
     if (!prefix(name, DOCS AS_INDEX_PREFIX))
         return 0;
     const char *p = name + sizeof(DOCS AS_INDEX_PREFIX) - 1;
