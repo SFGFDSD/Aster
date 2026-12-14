@@ -6,7 +6,9 @@
 
 ## 对应源档与复核
 
-**[Aster-0.10.0-ThirdPartySources.tar](https://github.com/SFGFDSD/Aster/releases/download/v0.10.0/Aster-0.10.0-ThirdPartySources.tar)** · 613,836,800 B · SHA-256 `131f495acb05557c9c37befeed31ef5633d4db0eac3f50f5048dd0291687d86e`。请连同[本版工程与构建脚本](https://github.com/SFGFDSD/Aster/tree/v0.10.0)保存。只试用虚拟机不必另行解压此包。
+0.10.1 沿用 0.10.0 的第三方文件与对应源档，不新增、升级或替换任何外部运行库。以下原包与包内说明保留原发行名，配合 0.10.1 工程即可复核本次使用的组件。
+
+**[Aster-0.10.0-ThirdPartySources.tar](https://github.com/SFGFDSD/Aster/releases/download/v0.10.0/Aster-0.10.0-ThirdPartySources.tar)** · 613,836,800 B · SHA-256 `131f495acb05557c9c37befeed31ef5633d4db0eac3f50f5048dd0291687d86e`。请连同[本版工程与构建脚本](https://github.com/SFGFDSD/Aster/tree/v0.10.1)保存。只试用虚拟机不必另行解压此包。
 
 `Upstream/sources/` 内是 **368 个文件、612,008,734 B**，包含 109 组固定版本的 Debian `.dsc` 及索引所列各组成文件（上游代码、发行版补丁、签名等），以及独立的 `mesa_22.3.6.orig.tar.gz`。根目录另带同版 lwIP 源码、授权文本、通知和组件表。保留每份源档里的许可与版权。`archive.tsv` 对照源名称、版本、长度、文件名、SHA-256 和取得时的来源。不同二进制包可以来自同一套源码。**Mesa 有两种**：软件渲染器从 22.3.6 构建，Debian 库另有自己的 `mesa` 版本。
 

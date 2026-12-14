@@ -1,6 +1,6 @@
 Typography in the Aster reading guides / 字体声明
 
-The illustrated reading guides for Aster 0.10.0 and 0.9.0-dev.2 use glyphs
+The illustrated reading guides for Aster 0.10.1, 0.10.0 and 0.9.0-dev.2 use glyphs
 from Noto Sans CJK SC and DejaVu, typeset on Debian. The historical 0.9.0-dev.1
 PDF's embedded Han Handbook B/R Regular subsets retain the Adobe 2014-2021
 copyright and SIL Open Font License notices. These are font notices only.

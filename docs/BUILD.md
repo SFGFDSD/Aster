@@ -1,4 +1,4 @@
-# 从源码到干净磁盘 · 0.10.0
+# 从源码到干净磁盘 · 0.10.1
 
 只用虚拟机不需要编译。构建目标是 **x86-64 客体**。在隔离的 Debian 13（trixie）amd64 构建机上从解压后的源码根目录运行。以下示例使用 Bash，除安装依赖外不要用 root。每次都建新的 `WORK`，绝不在个人 VM、源码、家目录或已用的临时树上覆盖生成。建议至少 4 GiB 可用内存、10 GiB 剩余空间，留存所有 UI 试盘需更多。目录名不要有空格。
 
@@ -49,10 +49,10 @@ sha256sum "$WORK/kernel.bin" "$WORK/aster" "$WORK/aster.raw"
 (
   cd "$WORK"
   sha256sum -c - <<'ASTER_REFERENCE'
-9f563e4128771008cf8535f101b823938939cd0520c2569ec9bb1f732fc8f185  kernel.bin
-3b3f3d85db57bc6bdb3e29c5604ba63d8982366a3bc0d1f186899fe08cec8d2d  aster
+2b59e31dbbc04df656a61690098cbecf31f03111cc10b7b05d3cf92fa03761fd  kernel.bin
+33f04bdabaed72cec3c84a550808e885649e5aba4707737514c8c171e267976c  aster
 45e45d2e03fdbc3195aef19d528f705ee350d9530100bc95d478d08b89933fd4  libgstastersink.so
-8a37a64ec163a278079627f7705c4e2dd9d160910be10a14529f8f5ad9ffc88b  aster.raw
+959a478e5fe04fe0ee79f517621155db77efca0238289f4dc098d95d411e9931  aster.raw
 ASTER_REFERENCE
 )
 ```
@@ -137,7 +137,7 @@ python3 tests/orbit_frames.py "$I" "$T/desktop/write" "$T/dual"
 
 这些测试在 QEMU 的一次性盘副本上注入 PS/2 和读屏，从 1280×800、默认主题和输入速度开始；reflow 会切换实际模式和外观比例；网页初始化过慢可使用脚本 `--pace` 选项，不能删除断言来换取通过。`draft.py` 有一台故意终止的模拟器。`faults.py` 使用单独链接的错误注入内核，冷读换回正式内核。`python3 tests/rollback.py "$BASE08" "$T/old-pair" --create` 可在 0.8 **空盘副本**内通过 PS/2 新建两份测试文档。`python3 tests/upgrade.py "$I" "$T/upgrade-real" --old "$T/old-pair/test.vdi"` 测迁移；`python3 tests/rollback.py "$T/old-pair/test.vdi" "$T/back08"` 回到旧盘另一副本上核查。`upgrade.py --old` 只接受实验室专门准备的两篇便笺样盘，不是迁移入口。`tests/export.py` 仅用两代有效的 0.8 v1 测试盘。
 
-`selection` 逐字节核对网页和便笺之间的中英互贴、左右拖选、跨行、撤销、地址栏片段、大小写和文件剪贴板。`context` 用普通 HTML 自测右键完整事件、自动 SVG 和手选。`focus` 验证 Shift 选区和切窗。`readonly` 验只读预览、组合字符与 CRLF。`tests/previous.py` 仅用对应 dev.2 或 dev.1 版本的 `echo.py` 生成的合成 `write/test.vdi` 做第一参数，第二参数是 0.10.0 未启动参考 VDI，第三参数是新目录；它会启动新机并录屏，不要传个人盘。
+`selection` 逐字节核对网页和便笺之间的中英互贴、左右拖选、跨行、撤销、地址栏片段、大小写和文件剪贴板。`context` 用普通 HTML 自测右键完整事件、自动 SVG 和手选。`focus` 验证 Shift 选区和切窗。`readonly` 验只读预览、组合字符与 CRLF。`tests/previous.py` 仅用对应 dev.2 或 dev.1 版本的 `echo.py` 生成的合成 `write/test.vdi` 做第一参数，第二参数是 0.10.1 未启动参考 VDI，第三参数是新目录；它会启动新机并录屏，不要传个人盘。
 
 `indexed` 同时验证 `link rel=icon` 的 PNG、缺省 `/favicon.ico`、数据清理及卸载。它在 8765 建仅限回环的 HTTP 样例，检查同源应用、普通与隐私环境、事务完成、回滚、超限、真冷读和清理；需要 Python 的 sqlite3 模块。不要并行运行其他占用相同端口的试验。`store_restore` 从 `indexed/work` 的 S5 副本进行全卷导出、预演及同版 `rebuild`，核对文件树后从新机读回两条记录。`replica` 验本地改名和换来源，`echo` 从 `examples/IndexedDB.html` 做单页演练。`wal` 在 384 MiB 的另制小盘上验证易失共享索引、持久 WAL、附件复制和拒绝忙时清理。仅针对 WebKitGTK 2.54.3 / 4.1 的目录和预算行为；升级库必须重走这些测试，不能只看构建通过。
 
@@ -150,4 +150,4 @@ python3 tests/orbit_frames.py "$I" "$T/desktop/write" "$T/dual"
 
 生成脱敏的数值记录：`python3 tests/evidence.py summary "$T/desktop/write" "$T/desktop.json"`。它只处理一台 `driver.py` 的运行目录，不会收集图像或录音；含媒体时另保留播放测试的检查日志。外站绝不打包图片、WAV、网络日志或磁盘。
 
-附件生成顺序、从 dev.2 空盘增量重组 0.10.0、解压和 `tests/handbook.py` 复测见 [DELIVERY.md](DELIVERY.md)。检查录音可用 `python3 tools/orbit_qemu.py /path/to/Aster.vdi /path/to/orbit.flac`（读取 FLAC 另装 `python3-soundfile`）。这是基于盘内指定片源的一次全段比较，不能拿任意影片替换参考；自建片可能不同。`tests/tones.py` 使用相同内核但**另一块最小裸盘**。验证源档另需 `sqv` 与可信 Debian 密钥环，见 [第三方说明](../third-party/README.md)。
+附件生成顺序、从 0.10.0 空盘增量重组 0.10.1、解压和 `tests/handbook.py` 复测见 [DELIVERY.md](DELIVERY.md)。检查录音可用 `python3 tools/orbit_qemu.py /path/to/Aster.vdi /path/to/orbit.flac`（读取 FLAC 另装 `python3-soundfile`）。这是基于盘内指定片源的一次全段比较，不能拿任意影片替换参考；自建片可能不同。`tests/tones.py` 使用相同内核但**另一块最小裸盘**。验证源档另需 `sqv` 与可信 Debian 密钥环，见 [第三方说明](../third-party/README.md)。
