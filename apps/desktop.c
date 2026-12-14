@@ -1583,7 +1583,7 @@ int main(void) {
         toast(hw.fs_health == 1 ? "使用可读的一代 · 只读保护，先备份再离线恢复"
                                 : "个人卷异常，已锁定写入，请从副本恢复");
     run(NULL);
-    fprintf(stderr, "[Aster] desktop ready %dx%d · 0.10.0 Fold\n", MW(), MH());
+    fprintf(stderr, "[Aster] desktop ready %dx%d · 0.10.1 Fold\n", MW(), MH());
     g_timeout_add(13, run, NULL);
     gtk_main();
     return 0;

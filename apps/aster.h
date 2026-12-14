@@ -118,11 +118,12 @@ typedef struct {
 } Theme;
 typedef struct {
     int version, light, accent, round, wall, top, military, dbl, volume, show_ext, hidden, thumb, view, grid,
-        snap, peek, speed, scroll, invert, reserved_input, days, search, restore, zoom, scale, compact, fit,
+        snap, peek, speed, scroll, invert, share_text, days, search, restore, zoom, scale, compact, fit,
         engine, history, density, bar, block, download, hide[3], cw[4], co[4], sort, reverse, quick, recent,
         openhtml, clock, reduce, sticky;
     char custom[512], home[512];
 } Config;
+_Static_assert(sizeof(Config) == 1232 && offsetof(Config, share_text) == 76, "Prefs v905/v906 layout");
 typedef struct {
     int enabled, id, place, glyph;
     Box saved;
@@ -533,6 +534,8 @@ int load_blob(const char *, void *, size_t);
 void init_settings(void);
 void save_settings(void);
 int settings_published(void);
+void save_text_choice(int);
+int text_choice_pending(void);
 void settings_mouse(int a, int k);
 void settings_key(guint sym);
 void paint_settings(Win *);
@@ -545,6 +548,7 @@ extern HostLink host_info;
 void host_page(int, int, int);
 void host_action(int, int);
 void host_poll(void);
+void host_disconnect(void);
 void host_resize(void);
 int desktop_mode(int, int);
 void host_copy_text(const char *);

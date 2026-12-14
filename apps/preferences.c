@@ -7,7 +7,7 @@ Theme theme;
 char *wallnames[] = {"夜航", "焰沙", "蓝调", "霜光", "叠岚", "远潮", "我的图片"};
 char *wallfiles[] = {MEDIA "/Inlet.png", MEDIA "/Sirocco.png", MEDIA "/Cobalt.png",
                      MEDIA "/Pearl.png", MEDIA "/Moss.png",    MEDIA "/Tide.png"};
-static Config defaults = {.version = 905,
+static Config defaults = {.version = 906,
                           .round = 12,
                           .volume = 64,
                           .hide = {0, 0x1c, 1 << PHOTO},
@@ -151,6 +151,21 @@ void save_settings(void) {
         toast("偏好仅临时生效 · 清理空间后重试或还原");
     }
 }
+int text_choice_pending(void) {
+    return cfg.share_text != saved.share_text;
+}
+void save_text_choice(int on) {
+    cfg.share_text = on;
+    save_settings();
+    /* Never start sharing on an unsaved opt-in. A failed opt-out still
+     * takes effect NOW; keep it dirty for the normal save/shutdown retry. */
+    if (on && text_choice_pending()) {
+        cfg.share_text = 0;
+        uncommitted = memcmp(&cfg, &saved, sizeof cfg) != 0;
+        toast("无法保存开关 · 未开启共享，请检查个人卷");
+    } else if (text_choice_pending())
+        toast("已断开，关闭未保存 · 请在 VirtualBox 禁用共享");
+}
 void init_settings(void) {
     const char *dirs[] = {CFG, DESKTOP, DL, BIN, INBOX, OUTBOX};
     if (!hw.fs_health) {
@@ -159,9 +174,9 @@ void init_settings(void) {
                 toast("个人卷初始化失败");
         commit();
     }
-    if (!read_checked(CFG "/Prefs", &cfg, sizeof cfg) || cfg.version != defaults.version || cfg.wall < 0 ||
-        cfg.wall > 6 || cfg.accent < 0 || cfg.accent > 4 || cfg.engine < 0 || cfg.engine > 2 ||
-        cfg.view < 0 || cfg.view > 2) {
+    if (!read_checked(CFG "/Prefs", &cfg, sizeof cfg) ||
+        (cfg.version != 905 && cfg.version != defaults.version) || cfg.wall < 0 || cfg.wall > 6 ||
+        cfg.accent < 0 || cfg.accent > 4 || cfg.engine < 0 || cfg.engine > 2 || cfg.view < 0 || cfg.view > 2) {
         if (!access(CFG "/Prefs", F_OK)) {
             char bin[160];
             FMT(bin, CFG "/Prefs-invalid-%ld", (long)time(NULL));
@@ -178,7 +193,10 @@ void init_settings(void) {
             fclose(v);
         }
     }
-    cfg.reserved_input = 0; /* Keep the length and offsets of Prefs v905. */
+    /* A former input-method bit, even 1, was never consent to sharing.
+     * Keep every other v905 offset. Upgrade on the next real settings write. */
+    cfg.share_text = cfg.version == defaults.version && cfg.share_text == 1;
+    cfg.version = defaults.version;
     cfg.home[511] = cfg.custom[511] = 0;
     cfg.density = CLAMP(cfg.density, 0, 2);
     cfg.zoom = CLAMP(cfg.zoom, 50, 200);
@@ -399,7 +417,7 @@ void paint_settings(Win *win) {
     if (!ri)
         label("无匹配结果", X + 21, Y + 89, 150, 13, 0, DIM, -1);
     if (H > 475)
-        label("ASTER  /  0.10.0", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
+        label("ASTER  /  0.10.1", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
     int x = X + 213, y = Y + 73, w = W - 245;
     char b[210];
     label(sections[pg], x, Y + 34, w, 23, 1, INK, -1);
@@ -567,7 +585,7 @@ void paint_settings(Win *win) {
         host_page(x, y, w);
     } else {
         logo(x + 36, y + 45, 49, ACCENT);
-        label("Aster  0.10.0    /    折芒", x + 82, y + 31, w - 95, 23, 1, INK, -1);
+        label("Aster  0.10.1    /    折芒", x + 82, y + 31, w - 95, 23, 1, INK, -1);
         FMT(b, "自研 x86-64 内核   ·   WebKitGTK %u.%u.%u", webkit_get_major_version(),
             webkit_get_minor_version(), webkit_get_micro_version());
         label(b, x + 82, y + 64, w - 95, 13, 0, DIM, -1);
@@ -773,7 +791,7 @@ void settings_mouse(int a, int k) {
         case S_DELAPP: site_action(SITE_DEL, k); return;
         case S_RESET:
             ask(STATUS, S_RESETOK, 0, "恢复系统默认偏好？",
-                "只还原外观、显示、文件偏好及浏览选项，不删除文件和收藏。", "还原偏好");
+                "将还原各项偏好并关闭文字共享，不删除文件和收藏。", "还原偏好");
             return;
         case S_VOLUMEINFO: {
             char s[256];
@@ -806,9 +824,10 @@ void settings_mouse(int a, int k) {
         case S_RESETOK: {
             Config v = defaults;
             int g = a == S_RESETOK ? -1 : k;
-            if (g < 0)
+            if (g < 0) {
                 cfg = v;
-            else if (g == 0) {
+                host_disconnect();
+            } else if (g == 0) {
                 cfg.light = v.light;
                 cfg.accent = v.accent;
                 cfg.round = v.round;

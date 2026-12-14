@@ -83,7 +83,7 @@ int main(int argc, char **argv) {
     CHECK(F->pfnClientInitialize(NULL, &client));
     CHECK(IVirtualBoxClient_get_VirtualBox(client, &vb));
     CHECK(IVirtualBoxClient_get_Session(client, &session));
-    F->pfnUtf8ToUtf16("Aster 0.10.0", &name);
+    F->pfnUtf8ToUtf16("Aster 0.10.1", &name);
     CHECK(IVirtualBox_FindMachine(vb, name, &vm));
     F->pfnUtf16Free(name);
     PRUint32 mb = 0, engine = 0;
