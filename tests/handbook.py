@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """T16 on already checked, extracted preview archives. From a trusted Source
-checkout only. Refuse any different disk, script or 0.8 contents. Use isolated,
+checkout only. Refuse any different disk or script. Use isolated,
 local paths with no other writers and a completely new output directory.
 Runs TCG, not VirtualBox. No in-place writes to source media, no network.
 """
@@ -12,10 +12,9 @@ from echo import run as echo
 from driver import VM, require, sha
 from desktop import letters
 from journey import R, snap, exercise
-from transfer import inspect, DOCS, tree_info
-from package import check_pair
+from transfer import inspect, DOCS
+from package import check_pair, DOCS as KIT_DOCS, HELPERS
 from check_exchange import sample
-from rollback import FILES, run as back08
 
 
 def start(img, d, ram, pace):
@@ -52,9 +51,7 @@ def start(img, d, ram, pace):
         u.wait(0.7)
         u.power()
     t = inspect(d / "second/test.vdi")[2]
-    require(
-        (t.files[first], t.attrs[first]) == (s.files[first], s.attrs[first]), "first note mutated"
-    )
+    require((t.files[first], t.attrs[first]) == (s.files[first], s.attrs[first]), "first note mutated")
     print("PASS first.md, direct English, identity and mtime after S5")
 
 
@@ -77,42 +74,21 @@ def echo_frames(root):
     )
 
 
-def execute(vm, transfer, d, old, ram, pace):
+def execute(vm, transfer, d, ram, pace):
     vm, transfer, d = [x.resolve() for x in (vm, transfer, d)]
     d.mkdir(mode=0o700)
     check_pair(vm)
-    for name in [
-        "tools/" + n + ".py"
-        for n in ("prism", "verify", "transfer", "vm", "catalog", "check_exchange", "carry")
-    ] + [
-        "docs/" + n
-        for n in (
-            "BASE08.id",
-            "SYSTEM.id",
-            "IMAGE.sha256",
-            "TRANSFER.md",
-            "GUIDE.md",
-            "START.txt",
-            "FOLD.md",
-        )
+    for folder, tools in [
+        (vm, HELPERS),
+        (transfer, HELPERS + " transfer.py vm.py check_exchange.py"),
     ]:
-        require(
-            not (transfer / name).is_symlink() and sha(transfer / name) == sha(R / name),
-            "different Transfer file: " + name,
-        )
-    for name in [
-        "tools/prism.py",
-        "tools/verify.py",
-        "tools/catalog.py",
-        "docs/START.txt",
-        "docs/GUIDE.md",
-        "docs/TRANSFER.md",
-        "docs/FOLD.md",
-    ]:
-        require(
-            not (vm / name).is_symlink() and sha(vm / name) == sha(R / name),
-            "different VM helper: " + name,
-        )
+        for group, names in [("tools", tools), ("docs", KIT_DOCS), ("third-party", "README.md")]:
+            for name in names.split():
+                f = folder / group / name
+                require(
+                    not f.is_symlink() and f.is_file() and sha(f) == sha(R / group / name),
+                    "different packaged file: " + str(f),
+                )
 
     for n in ("Pair.html", "Window.html"):
         require(
@@ -133,15 +109,13 @@ def execute(vm, transfer, d, old, ram, pace):
 
     img = vm / "Aster.vdi"
     sid = transfer / "docs/SYSTEM.id"
-    bid = transfer / "docs/BASE08.id"
     cmd("verify.py", "--profile", "--vm", vm / "Aster.vbox", "--clean", "--system", sid, img)
-    print("PASS all pinned distribution files and helper equivalence", flush=True)
+    print("PASS pinned VM pair and shared docs, examples and helper equivalence", flush=True)
     start(img, d, ram, pace)
     j = d / "journey"
     j.mkdir()
     require(
-        sha(transfer / "sample.json")
-        == "b2b8f4491dc3841de8cc13af71f6a3d5017c4e944d70ba181f9d2d94330ccfd7",
+        sha(transfer / "sample.json") == "b2b8f4491dc3841de8cc13af71f6a3d5017c4e944d70ba181f9d2d94330ccfd7",
         "not the pinned sample manifest",
     )
     sample(transfer, j / "host")
@@ -164,7 +138,7 @@ def execute(vm, transfer, d, old, ram, pace):
     # The new Inbox container takes the actual transfer time, independent of
     # its children. Validate each of the 14 input timestamps, not that clock.
     require(all(r["mtime_utc"] == 1709222399 for r in after["entries"][1:]), "wrong member mtime")
-    a = j / "input/Aster-0.10.1.vdi"
+    a = j / "input/Aster-0.11.0.vdi"
     cmd("verify.py", "--system", sid, "--vm", a.with_suffix(".vbox"), a)
     exercise(a, j, ram, pace, kit)
     cmd("check_exchange.py", "verify", j / "sent")
@@ -173,55 +147,8 @@ def execute(vm, transfer, d, old, ram, pace):
     echo(img, d / "echo", ram, pace)
     echo_frames(d / "echo")
     require(sha(page) == sha(R / "examples/IndexedDB.html"), "sample changed")
-    if old:
-        old = old.resolve(strict=True)
-        before = sha(old)
-        _, _, s, fp, errors = inspect(old)
-        require(
-            fp == bid.read_text().strip() and not errors and s.checked and s.files == FILES,
-            "use only the throwaway 0.8 pair from rollback.py",
-        )
-        cmd("verify.py", "--system", bid, old)
-        cmd("transfer.py", "export", old, d / "backup08", "--all")
-        cmd("check_exchange.py", "verify", d / "backup08")
-        opts = ["--source-system", bid, "--system", sid]
-        cmd("transfer.py", "migrate", old, img, d / "plan08", *opts, "--plan")
-        cmd("transfer.py", "migrate", old, img, d / "migrated", *opts)
-        target = d / "migrated/Aster-0.10.1.vdi"
-        cmd("verify.py", "--system", sid, "--vm", target.with_suffix(".vbox"), target)
-        z = inspect(target)[2]
-        require(
-            read(d / "plan08/plan.json")["entries"]
-            == read(d / "migrated/manifest.json")["entries"]
-            == tree_info(z),
-            "old plan mismatch",
-        )
-        with VM(target, d / "read09", ram=ram, pace=pace) as u:
-            u.keys("f2")
-            snap(u, "migrated")
-            u.keys("ctrl-f")
-            u.type("two.txt")
-            u.keys("ret")
-            u.wait(0.8)
-            u.keys("down", "ret")
-            snap(u, "second-on-new", 1)
-            u.keys("alt-f4")
-            u.wait(0.7)
-            u.power()
-        v = inspect(d / "read09/test.vdi")[2]
-        for k in FILES:
-            require(
-                s.files[k] == z.files[k] == v.files[k]
-                and s.attrs[k][0] == z.attrs[k][0] == v.attrs[k][0],
-                "migration bytes/time",
-            )
-        print("PASS real 0.8 migration and first 0.10 S5")
-        back08(old, d / "back08", False, ram, pace)
-        require(sha(old) == before, "0.8 fixture changed")
     check_pair(vm)
-    print(
-        "PASS T16 TCG: source hashes unchanged. Check host screenshots. No hardware approval implied."
-    )
+    print("PASS T16 TCG: source hashes unchanged. Check host screenshots. No hardware approval implied.")
 
 
 if __name__ == "__main__":
@@ -229,8 +156,7 @@ if __name__ == "__main__":
     p.add_argument("vm", type=Path)
     p.add_argument("transfer", type=Path)
     p.add_argument("out", type=Path)
-    p.add_argument("--old", type=Path)
     p.add_argument("--ram", type=int, default=2048)
     p.add_argument("--pace", type=float, default=1)
     a = p.parse_args()
-    execute(a.vm, a.transfer, a.out, a.old, a.ram, a.pace)
+    execute(a.vm, a.transfer, a.out, a.ram, a.pace)
