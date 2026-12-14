@@ -9,6 +9,12 @@
 #define DOM PRIMARY "/LocalStorage"
 #define NETWORK PROFILE "/Cookies.sqlite"
 #define CACHE PROFILE "/Cache"
+/* Separate HTTP revalidation metadata from site data. Even a no-store
+ * navigation can create a small WebKitCache/SubResources entry. They must
+ * neither consume one persistent Prism slot per URL nor slow every fsync.
+ * This is an ephemeral HTTP cache ONLY. Keep HSTS and CacheStorage where
+ * 2.54.3 normally puts them. Do not erase or truncate an existing profile. */
+#define HTTP_CACHE "/tmp/AsterHTTP"
 static WebKitWebsiteDataManager *main_store; /* borrowed from long-lived regular context */
 static int stopping, low, reported;
 static guint pending;
@@ -85,7 +91,7 @@ int profile_ready(void) {
 WebKitWebContext *profile_open(void) {
     if (!profile_ready())
         return NULL;
-    const char *dirs[] = {PROFILE, PRIMARY, IDBS, DOM, CACHE};
+    const char *dirs[] = {PROFILE, PRIMARY, IDBS, DOM, CACHE, HTTP_CACHE};
     for (int i = 0; i < COUNT(dirs); i++) {
         struct stat st;
         if ((mkdir(dirs[i], 0700) && errno != EEXIST) || stat(dirs[i], &st) || !S_ISDIR(st.st_mode))
@@ -95,9 +101,13 @@ WebKitWebContext *profile_open(void) {
         goto failed;
     WebKitWebsiteDataManager *m = webkit_website_data_manager_new(
         "base-data-directory", PRIMARY, "base-cache-directory", CACHE, "indexeddb-directory", IDBS,
-        "local-storage-directory", DOM, "origin-storage-ratio", 64. / 1024., NULL);
+        "disk-cache-directory", HTTP_CACHE, "local-storage-directory", DOM, "origin-storage-ratio",
+        64. / 1024., NULL);
     if (!m || webkit_website_data_manager_is_ephemeral(m) ||
         g_strcmp0(webkit_website_data_manager_get_base_data_directory(m), PRIMARY) ||
+        g_strcmp0(webkit_website_data_manager_get_disk_cache_directory(m), HTTP_CACHE) ||
+        g_strcmp0(webkit_website_data_manager_get_hsts_cache_directory(m), CACHE) ||
+        g_strcmp0(webkit_website_data_manager_get_dom_cache_directory(m), CACHE "/CacheStorage") ||
         g_strcmp0(webkit_website_data_manager_get_indexeddb_directory(m), IDBS) ||
         g_strcmp0(webkit_website_data_manager_get_local_storage_directory(m), DOM)) {
         g_clear_object(&m);
@@ -114,7 +124,7 @@ WebKitWebContext *profile_open(void) {
     if (!c)
         goto failed;
     if (diagnostics)
-        fprintf(stderr, "[profile] checked ordinary / persistent, cookie=sqlite\n");
+        fprintf(stderr, "[profile] checked ordinary / persistent, cookie=sqlite http-cache=volatile\n");
     return c;
 failed:
     toast("网页资料未通过校验 · 已暂停打开，不会替换为空库。请备份个人卷");

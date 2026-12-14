@@ -249,7 +249,13 @@ int library_save(int force) {
                     list[n++].kind = t->pinned;
                 }
             }
-        sessionchange = !putlist(CFG "/Session", list, n);
+        /* A disabled restore list would publish the same 4-byte CRC record
+         * for every periodic save. Skip only a validated, already empty file.
+         * Never avoid clearing a previously populated list or bypass a lock. */
+        if (!n && !(blocked & listbit(session)) && read_checked(CFG "/Session", list, 0))
+            sessionchange = 0;
+        else
+            sessionchange = !putlist(CFG "/Session", list, n);
         g_free(list);
     }
     return !histchange && (!lastseen || !sessionchange);
