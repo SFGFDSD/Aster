@@ -3,11 +3,11 @@
  * We poll; never unmask a PCI IRQ in the legacy PS/2 path. */
 #include "core.h"
 static u16 port;
-enum { MOUSE_GET = 1, MOUSE_SET = 2, GUEST = 50, HINT = 54, FEATURES = 56 };
-enum { ABS_INPUT = 1, HOST_ABS = 2, HOST_CURSOR = 4, NO_CURSOR = 8, INDEPENDENT_XY = 16 };
+enum { MOUSE_GET = 1, MOUSE_SET = 2, POINTER_SHAPE = 3, GUEST = 50, HINT = 54, FEATURES = 56 };
+enum { ABS_INPUT = 1, HOST_ABS = 2, INDEPENDENT_XY = 16 };
 enum { DISPLAY_CHANGE = 4, SUPPORTS_GRAPHICS = 4 };
 /* Physical, 4K-aligned kernel storage. Only synchronous calls use this slot. */
-static u32 request[11] AL(4096);
+static u32 request[12] AL(4096);
 int vbox_submit(void *p, unsigned bytes, unsigned function) {
     if (!port || bytes > PAGE || bytes < 24 || (phys(p) & 4095))
         return -ENODEV;
@@ -28,7 +28,7 @@ static int ask(unsigned kind, unsigned words, u32 first, u32 second, u32 ack) {
     request[7] = second;
     request[8] = 0;
     request[9] = ack;
-    request[10] = 0;
+    request[10] = request[11] = 0;
     return vbox_submit(request, 24 + words * 4, kind);
 }
 void vbox_start(void) {
@@ -46,8 +46,14 @@ void vbox_start(void) {
         return;
     }
     bridge.flags |= LINK_HOST;
-    if (!ask(MOUSE_SET, 3, ABS_INPUT | HOST_CURSOR | INDEPENDENT_XY, 0, 0))
+    /* Absolute coordinates don't imply a visible cursor. Aster draws its
+     * arrow in the framebuffer in both modes; don't advertise a dependency
+     * on a host cursor. 48 bytes, no shape, Visible=0 hides the host layer. */
+    if (!ask(MOUSE_SET, 3, ABS_INPUT | INDEPENDENT_XY, 0, 0)) {
         bridge.flags |= LINK_MOUSE;
+        if (ask(POINTER_SHAPE, 6, 0, 0, 0))
+            logk("[link] host cursor hide unavailable; keeping guest arrow\n");
+    }
     int graphics = !!(bridge.flags & LINK_MODE);
     if (!ask(FEATURES, 2, graphics ? SUPPORTS_GRAPHICS : 0, graphics ? 0 : SUPPORTS_GRAPHICS, 0) && graphics)
         bridge.flags |= LINK_FIT;
@@ -72,7 +78,7 @@ int vbox_position(int *x, int *y, int force) {
     if (!mode)
         logk("[link] absolute pointer active\n");
     bridge.flags |= LINK_ABS;
-    return mode = (request[6] & NO_CURSOR) ? 1 : 2;
+    return mode = 1;
 }
 void vbox_sync(void) {
     static u64 next;

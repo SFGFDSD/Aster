@@ -122,7 +122,7 @@ static int pitch;
 /* One bounded scan-out cache, also used for restoring the software cursor.
  * It is never exposed as a writable map to an application. */
 static u32 shadow[MODE_MAX_W * MODE_MAX_H] AL(4096);
-static int host_cursor, force_frame;
+static int force_frame;
 HostLink bridge;
 static u16 dispi(unsigned index) {
     outw(0x1ce, index);
@@ -169,13 +169,11 @@ static const char *arrow[] = {
     "#......#",  "#.......#", "#........#", "#.........#", "#..........#", "#...........#", "#.......#####",
     "#....#..#", "#...##..#", "#..#  #..#", "#.#   #..#",  "##     #..#",  "#      #..#",   "        ##"};
 static void pointer(int draw) {
-    if (host_cursor)
-        return;
     for (int y = hw.y; y < hw.height && y < hw.y + countof(arrow); y++) {
         const char *s = arrow[y - hw.y];
         for (int x = hw.x; x < hw.width && *s; x++, s++)
             if (*s != ' ')
-                fb[y * pitch + x] = draw ? (*s == '#' ? 0xffffff : 0x16213a) : shadow[y * hw.width + x];
+                fb[y * pitch + x] = draw ? (*s == '#' ? 0xffffff : 0x101010) : shadow[y * hw.width + x];
     }
 }
 static void video_init(void) {
@@ -203,6 +201,7 @@ static void video_init(void) {
                 c = 0xffd091;
             fb[y * pitch + x] = shadow[y * hw.width + x] = c;
         }
+    pointer(1);
 }
 static void blit(u32 *s, int stride, int x, int y, int w, int h) {
     if (x < 0 || y < 0 || x >= hw.width || y >= hw.height || w < 1 || h < 1 || stride < w || stride > 8192)
@@ -330,13 +329,11 @@ static void input_init(void) {
 static int position(int force) {
     int x = hw.x, y = hw.y;
     int absolute = vbox_position(&x, &y, force);
-    int hide = absolute == 2;
-    if (hide != host_cursor || x != hw.x || y != hw.y) {
+    if (x != hw.x || y != hw.y) {
         pointer(0);
         hw.x = x;
         hw.y = y;
         rest_x = rest_y = 0;
-        host_cursor = hide;
         pointer(1);
         queue((Event){.type = 1, .x = x, .y = y, .buttons = hw.buttons});
     }
