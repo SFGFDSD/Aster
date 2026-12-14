@@ -118,13 +118,19 @@ void disk_io(u32 sector, u32 count, void *data, int writing) {
         panic("system extent IO failed %u", sector);
 }
 static u32 *fb;
-static int pitch, stable_lines;
+static int pitch;
+/* For a sufficiently large, already linear VBoxVGA aperture only. Never
+ * expose a physically padded line: VBox's screenshot API may consume a
+ * tightly packed image even when its live view honours a different pitch. */
+static u32 *pages;
+static int page_y;
+enum { PAGE_PIXELS = MODE_MAX_W * MODE_MAX_H };
 /* One bounded scan-out cache, also used for restoring the software cursor.
  * It is never exposed as a writable map to an application. */
 static u32 shadow[MODE_MAX_W * MODE_MAX_H] AL(4096);
 static int force_frame;
 static inline u32 *saved_line(int y) {
-    return shadow + y * (stable_lines ? MODE_MAX_W : hw.width);
+    return shadow + y * (pages ? MODE_MAX_W : hw.width);
 }
 HostLink bridge;
 static u16 dispi(unsigned index) {
@@ -152,38 +158,33 @@ static void identify_display(void) {
         return;
     /* Conservative bound: do not assume 64 MiB just because our XML sets it. */
     bridge.video_bytes = min((u64)rows * w * 4, 0x100000000UL - phys(fb));
-    /* VBoxVGA: the GUI may still consume the previous framebuffer while
-     * geometry is changing. Negotiate one physical row size before the first
-     * OS frame. A read-back and full aperture bound are required. This path
-     * is NOT assumed for standard VGA, smaller devices or unknown firmware. */
-    if (!step && bridge.video_bytes > (u64)MODE_MAX_W * MODE_MAX_H * 4 && !dispi(8) && !dispi(9)) {
-        set_dispi(6, MODE_MAX_W);
-        if (dispi(6) == MODE_MAX_W && dispi(7) >= MODE_MAX_H) {
-            stable_lines = 1;
-            pitch = MODE_MAX_W;
-            logk("[scan] live VBoxVGA stride=%d rows=%u\n", pitch, (unsigned)dispi(7));
-        } else {
-            set_dispi(6, w);
-            if (dispi(6) != w)
-                return;
-        }
+    /* Each half holds the maximum image. The upper page must begin on an
+     * integral row of the NEXT mode; reserve one more line for rounding. */
+    if (!step && bridge.video_bytes > (u64)(2 * PAGE_PIXELS + MODE_MAX_W) * 4 && !dispi(8) && !dispi(9)) {
+        pages = fb;
+        logk("[scan] VBoxVGA two packed pages, bytes=%u\n", (unsigned)bridge.video_bytes);
     }
     bridge.flags |= LINK_MODE | (step ? LINK_STEP8 : 0);
 }
-static int program(int w, int h) {
-    if (stable_lines) {
-        /* Writing the visible X resolution also sets virtual width. Restore
-         * the negotiated stride immediately and leave the linear adapter on.
-         * No mode disable/enable, no clear, no flip through VGA, no BPP change. */
-        if (dispi(1) != w) {
-            set_dispi(1, w);
-            set_dispi(6, MODE_MAX_W);
-        } else if (dispi(6) != MODE_MAX_W)
-            set_dispi(6, MODE_MAX_W);
+/* No DISPI reset, LFB clear, or width/virtual-width mismatch. VBoxVGA
+ * sets virtual width to XRES itself. Always change pitch at offset zero
+ * and grow height last so all intermediate spans fit in the aperture.
+ * The IO writes are adjacent, not a promise of atomic host presentation. */
+static int select_page(int w, int h, int y) {
+    int current = dispi(2);
+    if (current > h)
         set_dispi(2, h);
-        return (dispi(4) & 1) && dispi(1) == w && dispi(2) == h && dispi(3) == 32 && dispi(6) == MODE_MAX_W &&
-               dispi(7) >= h && !dispi(8) && !dispi(9);
-    }
+    if (!y)
+        set_dispi(9, 0);
+    set_dispi(1, w);
+    if (y)
+        set_dispi(9, y);
+    if (current < h)
+        set_dispi(2, h);
+    return (dispi(4) & 1) && dispi(1) == w && dispi(2) == h && dispi(3) == 32 && dispi(6) == w &&
+           dispi(7) >= y + h && !dispi(8) && dispi(9) == y;
+}
+static int program(int w, int h) {
     set_dispi(4, 0);
     set_dispi(1, w);
     set_dispi(2, h);
@@ -286,12 +287,44 @@ static void queue(Event e) {
         er = (er + 1) & 255;
     wake();
 }
+/* Keep the current front page intact. Prepare the next frame from the
+ * cursor-free shadow, retaining old glyphs at their original scale. Only
+ * newly exposed strips of the shadow can change before read-back succeeds.
+ * During the short register sequence the low page can be addressed with
+ * either width; pre-fill any extra tail without touching current pixels. */
+static int change_page(int w, int h) {
+    int offset = page_y ? 0 : (PAGE_PIXELS + w - 1) / w;
+    if ((u64)(offset + h) * w * 4 >= bridge.video_bytes)
+        return -EINVAL;
+    u32 *next = pages + offset * w;
+    int low_count = page_y ? w * h : hw.width * hw.height;
+    int mid_count = min(h, hw.height) * (page_y ? hw.width : w);
+    if (mid_count > low_count)
+        memset(pages + low_count, 0x14, (mid_count - low_count) * 4);
+    for (int y = 0; y < h; ++y) {
+        int keep = y < hw.height ? min(w, hw.width) : 0;
+        u32 *src = saved_line(y);
+        if (w > keep)
+            memset(src + keep, 0x14, (w - keep) * 4);
+        memcpy(next + y * w, src, w * 4);
+    }
+    asm volatile("sfence" ::: "memory");
+    if (!select_page(w, h, offset)) {
+        int restored = select_page(hw.width, hw.height, page_y);
+        logk("[scan] page rejected %dx%d restore=%d\n", w, h, restored);
+        if (!restored)
+            bridge.flags &= ~(LINK_MODE | LINK_FIT);
+        force_frame = 1;
+        return -EIO;
+    }
+    fb = next;
+    page_y = offset;
+    return 0;
+}
 /* Keep the last cursor-free frame visible through the first re-layout.
  * Do not stretch glyphs. Copy in the safe direction for overlapping strides;
  * a row scratch keeps near-equal sizes linear even on a software CPU. */
 static void retain_view(int w, int h) {
-    if (stable_lines)
-        return; /* both old and new viewports already address the same rows */
     static u32 row[MODE_MAX_W] AL(64);
     int old = hw.width, rows = min(h, hw.height), keep = min(w, old);
     if (w != old) {
@@ -319,46 +352,39 @@ static int resolution(u64 w, u64 h) {
     if (hw.buttons || has_event())
         return -EAGAIN;
     pointer(0);
-    /* Never expose an earlier larger frame when VRAM clear is suppressed. */
-    u64 old = (u64)hw.width * hw.height;
-    if (stable_lines) {
-        /* Fill any exposed strip before, not after, publishing geometry.
-         * Include both intermediate rectangles for a width/height swap.
-         * Do not overwrite the portion still visible at the old size. */
-        int right = w > (u64)hw.width ? (int)w : hw.width;
-        int bottom = h > (u64)hw.height ? (int)h : hw.height;
-        for (int y = 0; y < bottom; ++y) {
-            int from = y < hw.height ? hw.width : 0;
-            if (from < right) {
-                memset(saved_line(y) + from, 0x14, (right - from) * 4);
-                memset(fb + y * pitch + from, 0x14, (right - from) * 4);
-            }
-        }
-        asm volatile("sfence" ::: "memory");
-    } else if (w * h > old)
-        memset(fb + old, 0x14, (w * h - old) * 4);
-    if (!program(w, h)) {
-        int restored = program(hw.width, hw.height);
-        logk("[scan] rejected %ux%u restore=%d\n", (u32)w, (u32)h, restored);
-        force_frame = 1;
-        if (!restored)
-            bridge.flags &= ~(LINK_MODE | LINK_FIT);
-        else {
-            retain_view(hw.width, hw.height);
+    if (pages) {
+        int status = change_page(w, h);
+        if (status) {
             pointer(1);
+            return status;
         }
-        return -EIO;
+    } else {
+        /* A single linear page on the conservative path. */
+        u64 old = (u64)hw.width * hw.height;
+        if (w * h > old)
+            memset(fb + old, 0x14, (w * h - old) * 4);
+        if (!program(w, h)) {
+            int restored = program(hw.width, hw.height);
+            logk("[scan] rejected %ux%u restore=%d\n", (u32)w, (u32)h, restored);
+            force_frame = 1;
+            if (!restored)
+                bridge.flags &= ~(LINK_MODE | LINK_FIT);
+            else {
+                retain_view(hw.width, hw.height);
+                pointer(1);
+            }
+            return -EIO;
+        }
+        retain_view(w, h);
     }
-    retain_view(w, h);
     hw.x = hw.x * w / hw.width;
     hw.y = hw.y * h / hw.height;
     hw.width = w;
-    if (!stable_lines)
-        pitch = w;
+    pitch = w;
     hw.height = h;
     pointer(1);
     force_frame = 1; /* never compare against pixels from the old geometry */
-    logk("[scan] applied %dx%d XRGB stride=%d\n", hw.width, hw.height, pitch);
+    logk("[scan] applied %dx%d XRGB stride=%d offset_y=%d\n", hw.width, hw.height, pitch, page_y);
     return 0;
 }
 static void kcmd(u16 port, u8 v) {
