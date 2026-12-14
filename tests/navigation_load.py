@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """One machine per trial. Separate number of entries, live tabs and JS heap.
+`long`: 300 distinct paths, check exact retained order and a second boot.
 `history`: 100 distinct paths, then 4 touched 24 MiB arrays.
 `off`: 100 distinct paths while history recording is off.
 `same`: 100 loads with no-store at *one* URL, verify history deduplication.
@@ -65,6 +66,9 @@ COLUMNS = (
 
 def run(image, out, mode):
     Voyage.mode = mode
+    total = 300 if mode == "long" else 100
+    Voyage.hit = 0
+    trace.clear()
     with ThreadingHTTPServer(("127.0.0.1", 8765), Voyage) as srv:
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         with VM(image, out, net=True, ram=1480 if mode == "tabs" else 1450) as u:
@@ -130,7 +134,7 @@ def run(image, out, mode):
                 u.shot("closed")
                 u.power()
             else:
-                for n in range(2, 101):
+                for n in range(2, total + 1):
                     m = len(trace)
                     l = u.mark()
                     u.keys("ret")
@@ -138,7 +142,7 @@ def run(image, out, mode):
                     require(ready and ready[0] == n, "navigate " + str(n))
                     u.until("finished 10.0.2.2", l, 15)
                     u.wait(0.09)
-                    if n in (15, 49, 50, 51, 75, 100):
+                    if n in (15, 49, 50, 51, 75, 100, 149, 150, 151, 300):
                         measure(mode, n)
                 if mode == "history":
                     for i in range(4):
@@ -152,15 +156,28 @@ def run(image, out, mode):
         srv.shutdown()
     tree = inspect(out / "test.vdi")[2]
     size = len(checked(tree, "History")) if K + b"History" in tree.files else 0
-    expected = {"history": 100, "off": 0, "same": 1, "tabs": 1}[mode]
+    expected = {"long": 150, "history": 100, "off": 0, "same": 1, "tabs": 1}[mode]
     print(mode, "real loads", Voyage.hit, "history bytes excluding CRC", size)
     require(size == 2304 * expected, "wrong history size")
-    require(Voyage.hit == (14 if mode == "tabs" else 100), "load count")
+    if mode == "long":
+        def check_order(tree):
+            # 24-byte record header, title (150), UTF-8 URI (2050), folder (80).
+            data = checked(tree, "History")
+            paths = [data[i + 174:i + 2224].split(b"\0", 1)[0].decode() for i in range(0, len(data), 2304)]
+            require(paths == [HOME + str(n) for n in range(300, 150, -1)], "retained history order")
+            print("Verified history 300..151, newest first; no duplicates or holes.")
+        check_order(tree)
+        # Restart offline, display Ctrl+H, close without navigating, inspect again.
+        with VM(out / "test.vdi", out / "restart", net=False, ram=1100) as u:
+            u.keys("f1");u.wait(.85);u.keys("ctrl-h");u.wait(1.2);u.shot("history")
+            u.keys("esc");u.wait(.55);u.power()
+        check_order(inspect(out / "restart/test.vdi")[2])
+    require(Voyage.hit == (14 if mode == "tabs" else total), "load count")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("image", type=P)
     ap.add_argument("out", type=P)
-    ap.add_argument("mode", choices=["history", "tabs", "same", "off"])
+    ap.add_argument("mode", choices=["long", "history", "tabs", "same", "off"])
     run(**vars(ap.parse_args()))
