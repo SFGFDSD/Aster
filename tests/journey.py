@@ -24,7 +24,7 @@ def setup(image, d):
         [sys.executable, R / "tools/transfer.py", "import", image, d / "input", f], check=True
     )
     require((d / "input/OK").exists() and original == sha(image), "input VM")
-    return d / "input/Aster-0.10.1.vdi"
+    return d / "input/Aster-0.11.0.vdi"
 
 
 def snap(u, key, delay=0.55):
@@ -178,17 +178,24 @@ def work(u):
     snap(u, "repositioned")
     u.keys("f6")
     snap(u, "settings")
-    u.click(930, 227)
-    u.click(550, 435)
-    snap(u, "day")
-    u.click(295, 244)
-    u.click(1010, 202)
-    snap(u, "rail")
-    u.click(288, 329)
+    # D (light, top bar), with the Cobalt wallpaper selected explicitly.
+    # A theme is now a draft until Apply/Return, not a cyclic preference.
+    m=u.mark()
+    u.keys("4")
+    u.until(r"\[style\] draft=1 preset=3 .*bar=3 ",m,10)
+    snap(u, "day", 1.07)
+    u.keys("right", "right")
+    m=u.mark()
+    u.keys("4")
+    u.until(r"\[style\] draft=1 preset=3 .*wallpaper=2 bar=3 ",m,10)
+    u.wait(1)
+    u.keys("ret")
+    snap(u, "rail", 1.05)
+    u.click(288, 313)
     u.click(988, 205)
     u.click(740, 293)
     snap(u, "time")
-    u.click(296, 374)
+    u.click(296, 353)
     snap(u, "storage")
     u.click(741, 564)
     snap(u, "volume-info")
@@ -317,7 +324,7 @@ def reset(u):
     # Separate S5 so that a successful cold read is not confused with a reset.
     u.keys("f6")
     u.wait(0.65)
-    u.click(291, 512)
+    u.click(291, 487)
     snap(u, "application-list")
     u.click(623, 290)
     snap(u, "options")
@@ -329,7 +336,7 @@ def reset(u):
     snap(u, "uninstall-prompt")
     u.keys("ret")
     snap(u, "no-app")
-    u.click(283, 554)
+    u.click(283, 526)
     snap(u, "about")
     u.click(639, 467)
     snap(u, "reset-prompt")

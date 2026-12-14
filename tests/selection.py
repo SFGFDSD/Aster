@@ -114,7 +114,7 @@ def run(image, out, ram, pace):
     subprocess.run(
         [sys.executable, R / "tools/transfer.py", "import", image, out / "input", page], check=True
     )
-    src = out / "input/Aster-0.10.1.vdi"
+    src = out / "input/Aster-0.11.0.vdi"
     with VM(src, out / "work", ram=ram, pace=pace) as u:
         exercise(u)
     s = inspect(out / "work/test.vdi")[2]

@@ -96,6 +96,18 @@ def run(image, out, case, fixtures=None, page=None, pace=1, ram=1040, button=Fal
             u.keys("ret")
         webpage(u, m, 6 if app else 0)
         snap(u, "opening", 3 if real else 1)
+        if real:
+            # loadFinished precedes the site's asynchronous desktop init.
+            # Wait until the two columns of desktop icons are painted before
+            # clicking Upload. No injected JS or requests to the network.
+            for _ in range(24):
+                snap(u, "ready", 1.75)
+                with Image.open(test / "ready.png") as png:
+                    if all(sum(png.crop(box).convert("L").histogram()[142:]) > 260
+                           for box in [(115,154,201,400),(209,154,289,400)]):
+                        break
+            else:
+                raise TimeoutError("the desktop never became ready")
 
         def picker(many=True):
             m = u.mark()

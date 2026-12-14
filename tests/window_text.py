@@ -2,7 +2,7 @@
 """WebKit edit commands against Window.html, using Notes as the other endpoint.
 
 TCG, no NIC, no clipboard wire or JS injection. Use only an unbooted Aster
-0.10.1 reference VDI. Screenshots are separate from the exact S5 readback.
+0.11.0 reference VDI. Screenshots are separate from the exact S5 readback.
 Use selection.py as well for real keystrokes and a non-editable selection.
 """
 

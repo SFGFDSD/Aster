@@ -18,7 +18,7 @@ def run(image, out, ram, pace):
     subprocess.run(
         [sys.executable, R / "tools/transfer.py", "import", image, out / "input", html], check=True
     )
-    p = out / "input/Aster-0.10.1.vdi"
+    p = out / "input/Aster-0.11.0.vdi"
     key = DOCS + b"Inbox/IndexedDB.html"
     s = inspect(p)[2]
     for step in ("write", "cold"):

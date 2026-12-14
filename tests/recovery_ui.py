@@ -91,7 +91,7 @@ def boot(src, d, ram, pace, kind):
             require("Prism locked read-only" in u.text(), "no stop-write")
         u.keys("f6")
         u.wait(0.85)
-        u.click(286, 373)
+        u.click(286, 351)
         snap(u, "health", 1)
         u.keys("alt-f4", "f2")
         snap(u, "documents", 0.85)
@@ -156,7 +156,7 @@ def run(image, d, ram, pace):
         and len(plan["entries"]) == 57,
         "wrong plan",
     )
-    p = dest / "Aster-0.10.1.vdi"
+    p = dest / "Aster-0.11.0.vdi"
     s = inspect(p)[2]
     require(s.files == older.files and s.attrs == older.attrs, "recovery differs")
     t = inspect(boot(p, d / "restored", ram, pace, "rebuilt"))[2]

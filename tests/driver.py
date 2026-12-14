@@ -171,8 +171,10 @@ class VM:
         cpu="Nehalem,+rdrand",
         wall="utc",
         restart=False,
+        second_host=False,
     ):
         self.restart = restart
+        self.second_host = second_host
         self.dest, self.source = Path(dest).resolve(), Path(source).resolve()
         self.ram, self.net, self.audio = ram, net, audio
         self.cpu, self.pace, self.wall = cpu, pace, wall
@@ -217,8 +219,14 @@ class VM:
         ]
         if self.restart:
             args.remove("-no-reboot")
+        net = "user,id=nat"
+        if self.second_host:
+            # Only map the second synthetic address back to this local
+            # HTTP fixture. No external DNS, listening port or proxy.
+            require(self.net and shutil.which("socat"),"install socat for two test origins")
+            net += ",guestfwd=tcp:10.0.2.8:8765-cmd:socat STDIO TCP4:127.0.0.1:8765"
         args += (
-            ["-netdev", "user,id=nat", "-device", "e1000,netdev=nat,mac=52:54:00:12:34:56"]
+            ["-netdev", net, "-device", "e1000,netdev=nat,mac=52:54:00:12:34:56"]
             if self.net
             else ["-nic", "none"]
         )

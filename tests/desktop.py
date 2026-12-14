@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline T01/T08/T15. Use only a clean Aster 0.10 VDI. Drives guest PS/2.
+"""Offline T01/T08/T15. Use only a clean Aster 0.11.0 VDI. Drives guest PS/2.
 Logs, screenshots and disposable VDI copies are made in a NEW results folder.
 """
 
@@ -109,7 +109,7 @@ def run(image, out, media, ram, pace):
     out.mkdir(mode=0o700)
     old = sha(image)
     tag, _, s, f, _ = inspect(image, empty_ok=True)
-    require(tag == b"ASTERFS3" and not s.files and not s.generation, "use a clean 0.10 disk")
+    require(tag == b"ASTERFS3" and not s.files and not s.generation, "use a clean 0.11.0 disk")
     print("SYSTEM", f, flush=True)
     with VM(image, out / "write", audio=media, ram=ram, pace=pace) as u:
         u.keys("f3")

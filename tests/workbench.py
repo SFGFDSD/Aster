@@ -73,7 +73,7 @@ def prepare(src, out):
         check=True,
     )
     require(digest == sha(src) and (out / "input/OK").exists(), "input SHA or report")
-    return out / "input/Aster-0.10.1.vdi"
+    return out / "input/Aster-0.11.0.vdi"
 
 
 def select(u, term, key=None):

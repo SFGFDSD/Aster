@@ -23,7 +23,7 @@ WANT = (
 
 def check(folder):
     require(folder.is_dir() and not folder.is_symlink(), "use selection.py input/")
-    image = folder / "Aster-0.10.1.vdi"
+    image = folder / "Aster-0.11.0.vdi"
     manifest = folder / "manifest.json"
     require((folder / "OK").is_file(), "incomplete import")
     hashes = (folder / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
