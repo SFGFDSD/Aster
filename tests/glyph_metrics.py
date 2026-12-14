@@ -2,7 +2,9 @@
 """Raw guest framebuffer comparison for typescreen.py (1280x800).
 Run: python3 tests/glyph_metrics.py OLD_OUTPUT NEW_OUTPUT NEW_RESULTS
 No scaling, conversion to a different font, display sharpening or overlay.
-The score describes local edge transitions on THIS specimen, not visual acuity.
+The measurements describe local edge transitions, not visual acuity.
+Use the standard outputs of the v0.11.0 and v0.12.0-dev.1 test cases.
+The default line size changes from 15 to 17 px. For fixed-size tests see ink_ab.py.
 Larger native text is a separate check, not a same-size WebKit comparison.
 """
 
@@ -26,7 +28,22 @@ def describe(im, base, ink):
         return round(sum(a * a for a in d) / sum(d), 5)
 
     assert all(q < 0.01 for q in field[:w] + field[-w:]), "cut a row of pixels"
+    # Measure the actual occupied rows; keep all antialiasing counts in the
+    # area integral. A caret or a third row would contaminate the sample.
+    bands = []
+    for row in range(h):
+        if max(field[row * w : (row + 1) * w]) < 0.07:
+            continue
+        if not bands or row != bands[-1][1] + 1:
+            bands.append([row, row])
+        else:
+            bands[-1][1] = row
+    assert len(bands) == 2 and bands[0][0] > 0 and bands[1][1] < h - 1, bands
+    assert all(max(field[(row + 1) * w - 4 : (row + 1) * w]) < 0.07 for row in range(h))
     return {
+        "first_height": bands[0][1] + 1 - bands[0][0],
+        "second_height": bands[1][1] + 1 - bands[1][0],
+        "line_gap": bands[1][0] - bands[0][1] - 1,
         "x": score(1),
         "y": score(w),
         "equivalent_area_px": round(sum(field), 1),
@@ -37,19 +54,22 @@ def describe(im, base, ink):
 def main(old, new, out):
     out.mkdir()
     samples = []
-    for version, root in [("0.10.1", old), ("0.12.0-dev.1", new)]:
+    for version, root in [("0.11.0", old), ("0.12.0-dev.1", new)]:
         for name, z in SPEC:
             dark = name.startswith("dark")
-            base, ink = (
-                ((41, 239) if dark else (247, 39)) if root == old else ((25, 245) if dark else (245, 30))
-            )
+            base, ink = (25, 245) if dark else (245, 30)
             with Image.open(root / (name + ".png")) as f:
                 assert f.size == (1280, 800)
                 for surface, offset in [("WebKit", 0), ("Notes", 640)]:
                     y = round((105 if offset or dark else 260) * z)
                     x = offset + round(19 * z)
-                    w = int(373 * z)
-                    h = 49 if name == "large" and offset else round(46 * z)
+                    w = round(415 * z)
+                    # At least one full row of blank background at each edge.
+                    # First two physical lines only, matched by text, not cropped
+                    # arbitrarily to the line pitch of the older system.
+                    h = round((46 if root == old else 54) * z)
+                    if offset and name == "large":
+                        h += 5
                     box = (x, y, x + w, y + h)
                     raw = f.convert("RGB").crop(box)
                     entry = {

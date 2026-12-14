@@ -172,9 +172,11 @@ class VM:
         wall="utc",
         restart=False,
         second_host=False,
+        netfd=None,
     ):
         self.restart = restart
         self.second_host = second_host
+        self.netfd = netfd
         self.dest, self.source = Path(dest).resolve(), Path(source).resolve()
         self.ram, self.net, self.audio = ram, net, audio
         self.cpu, self.pace, self.wall = cpu, pace, wall
@@ -220,6 +222,9 @@ class VM:
         if self.restart:
             args.remove("-no-reboot")
         net = "user,id=nat"
+        if self.netfd is not None:
+            require(self.net and not self.second_host, "choose exactly one network")
+            net = "socket,id=nat,fd=" + str(self.netfd)
         if self.second_host:
             # Only map the second synthetic address back to this local
             # HTTP fixture. No external DNS, listening port or proxy.
@@ -237,7 +242,10 @@ class VM:
         print("BOOT", dest.name, self.digest, qemu, flush=True)
         start = time.monotonic()
         with (dest / "emulator.log").open("wb") as f:
-            self.vm = subprocess.Popen(args, cwd=dest, stdout=f, stderr=f)
+            self.vm = subprocess.Popen(
+                args, cwd=dest, stdout=f, stderr=f,
+                pass_fds=() if self.netfd is None else (self.netfd,),
+            )
         try:
             while not (dest / "mon").exists() and time.monotonic() - start < 15:
                 require(self.vm.poll() is None, "QEMU did not start")

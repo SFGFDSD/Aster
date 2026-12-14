@@ -155,22 +155,46 @@ def run(image, out, mode):
                 u.power()
         srv.shutdown()
     tree = inspect(out / "test.vdi")[2]
+    # Resource hints can outnumber history rows even under Cache-Control:no-store.
+    # Inspect metadata only; do not export any request keys or cookie contents.
+    sub = [v for k, v in tree.files.items() if b"/SubResources/" in k and v]
+    details = dict(
+        entries=len(tree.files),
+        subresources=len(sub),
+        meta_bytes=sum(map(len, sub)),
+        cookies=K + b"Profile/Cookies.sqlite" in tree.files,
+        hsts=K + b"Profile/Cache/hsts-storage.sqlite" in tree.files,
+    )
+    print("resource records", details)
+    (out / "audit.json").write_text(json.dumps(details, indent=2))
+    if "http-cache=volatile" in (out / "serial.log").read_text(errors="replace"):
+        require(not sub and details["cookies"] and details["hsts"], "HTTP cache vs durable storage")
     size = len(checked(tree, "History")) if K + b"History" in tree.files else 0
     expected = {"long": 150, "history": 100, "off": 0, "same": 1, "tabs": 1}[mode]
     print(mode, "real loads", Voyage.hit, "history bytes excluding CRC", size)
     require(size == 2304 * expected, "wrong history size")
     if mode == "long":
+
         def check_order(tree):
             # 24-byte record header, title (150), UTF-8 URI (2050), folder (80).
             data = checked(tree, "History")
-            paths = [data[i + 174:i + 2224].split(b"\0", 1)[0].decode() for i in range(0, len(data), 2304)]
+            paths = [
+                data[i + 174 : i + 2224].split(b"\0", 1)[0].decode() for i in range(0, len(data), 2304)
+            ]
             require(paths == [HOME + str(n) for n in range(300, 150, -1)], "retained history order")
             print("Verified history 300..151, newest first; no duplicates or holes.")
+
         check_order(tree)
         # Restart offline, display Ctrl+H, close without navigating, inspect again.
         with VM(out / "test.vdi", out / "restart", net=False, ram=1100) as u:
-            u.keys("f1");u.wait(.85);u.keys("ctrl-h");u.wait(1.2);u.shot("history")
-            u.keys("esc");u.wait(.55);u.power()
+            u.keys("f1")
+            u.wait(0.85)
+            u.keys("ctrl-h")
+            u.wait(1.2)
+            u.shot("history")
+            u.keys("esc")
+            u.wait(0.55)
+            u.power()
         check_order(inspect(out / "restart/test.vdi")[2])
     require(Voyage.hit == (14 if mode == "tabs" else total), "load count")
 

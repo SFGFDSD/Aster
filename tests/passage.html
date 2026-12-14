@@ -1,0 +1,26 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>群岛手记 · 本机耐久测试</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'">
+<link rel="icon" href="data:,"><style>
+*{box-sizing:border-box} body{margin:0;background:#f8f8f7;color:#183d46;font:16px/1.65 sans-serif}header{display:flex;position:sticky;align-items:center;gap:14px;top:0;background:#fff;border-bottom:1px solid #bbb;padding:13px 5%}header b{font-size:18px}input{width:200px;font:16px sans-serif;border:1px solid #93b5af;border-radius:6px;padding:8px}output{margin-left:auto}main{width:90%;max-width:990px;margin:auto}h1{margin-bottom:10px}article{display:grid;grid-template-columns:1fr 1fr;gap:32px}section{max-width:450px}canvas,img{width:100%;border-radius:8px;display:block}p{margin:14px 0}#batch{color:#187269}
+</style><body><header><b>群岛手记</b><span id="batch">记录</span><input aria-label="记录" maxlength="5" autofocus placeholder="键入 log 记录本次访问"><output>等待图像解码…</output></header>
+<main><h1>轮渡日志 / 二十次往返</h1><canvas width="940" height="132"></canvas><article></article></main>
+<script>
+'use strict';const t=SEQ,$=q=>document.querySelector(q),field=$('input'),statusBox=$('output'),dbName='near-shore';
+const post=(phase,meta={})=>fetch('/sample',{method:'POST',body:JSON.stringify({t,phase,...meta}),cache:'no-store'});
+const st=$('article');for(let i=0;i<12;i++){
+ let block=document.createElement('section'),im=new Image();im.src='/isle/'+i+'.png';im.width=384;im.height=172;block.append(im);
+ for(let j=0;j<8;j++){let line=document.createElement('p');line.textContent=(8*i+j+1)+'　从灯塔到车站，沿岸共有十二个停靠点。正午水退后，船随浪涌微微侧倾。报时器仍走得很准，码头上已有一排等候的旅客。';block.append(line)}st.append(block)}
+const c=$('canvas').getContext('2d');c.fillStyle='#0d2740';c.fillRect(0,0,940,132);
+for(let j=0;j<144;j++){c.beginPath();for(let x=0;x<940;x+=2)c.lineTo(x,76-Math.cos(x/130)*20+Math.sin(x/46+t/10+j*.03)*27+j*.17);c.strokeStyle=`hsla(${158+j*.37},78%,67%,.22)`;c.stroke()}
+let n=0;const data=new Uint8Array(8<<20);for(let i=0;i<data.length;i++)data[i]=(i*73+t)%251;
+function read(req){return new Promise((ok,no)=>{req.onsuccess=()=>ok(req.result);req.onerror=()=>no(req.error)})}
+function ready(tx){return new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=()=>no(tx.error)})}
+let db,prior=-1;async function init(){const q=indexedDB.open(dbName,1);q.onupgradeneeded=()=>q.result.createObjectStore('note');db=await read(q);const prev=await read(db.transaction('note').objectStore('note').get('last'));
+ prior=prev?(prev.data.length===65536&&prev.data.every((v,i)=>v===(i*73+prev.step)%251)?prev.step:-2):0;
+ const images=[...document.images];await Promise.all(images.map(im=>im.decode()));
+ $('#batch').textContent='第 '+t+' 次';field.focus();statusBox.textContent='读回序号 '+prior;
+ await post('ready',{prior,stored:+localStorage.getItem('last'),images:images.filter(im=>im.naturalWidth===384).length,paragraphs:document.querySelectorAll('p').length,bytes:data.length,ink:c.getImageData(0,0,1,1).data[3],dark:document.documentElement.hasAttribute('data-darkreader-mode'),bridge:!!window.webkit?.messageHandlers?.board,scope:typeof window.DarkReader});}
+addEventListener('load',()=>init().catch(()=>post('fail-open')));
+field.oninput=async()=>{if(field.value!=='log'||n++)return;try{const tx=db.transaction('note','readwrite');const p=ready(tx);tx.objectStore('note').put({step:t,data:data.slice(0,65536)},'last');await p;localStorage.setItem('last',String(t));statusBox.textContent='已提交 '+t;await post('saved',{length:field.value.length})}catch{post('fail-save')}};
+let sent=false;window.onscroll=()=>{if(!sent&&scrollY>=22){sent=true;post('scroll',{moved:true})}};
+</script></body></html>

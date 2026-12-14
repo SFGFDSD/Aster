@@ -1,0 +1,29 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>潮汐手记 · Aster 本地测页</title><link rel="icon" href="data:,"><style>
+*{box-sizing:border-box}body{background:#fff;color:#17243a;margin:0;font:16px/1.55 sans-serif}header{display:flex;align-items:center;gap:13px;border-bottom:1px solid #e0e5eb;padding:16px 40px}header b{font-size:18px;letter-spacing:2px}small{font-size:13px;color:#67748e}#pod{margin-left:auto;padding:6px 16px;background:#e7f5ed;color:#146241;border-radius:20px;font:14px/1.5 sans-serif}@media(prefers-color-scheme:dark){#pod{background:#163d45;color:#bff9dc}}main{display:flex;gap:48px;padding:30px 46px;max-width:1100px;margin:auto}article{flex:1}article b{font-size:13px;color:#177377;letter-spacing:2px}h1{font-size:34px;margin:8px 0 12px;letter-spacing:.02em}p{margin:10px 0;font-size:16px;line-height:1.7}a{color:#0755c7}aside{width:268px}input{display:block;width:100%;padding:10px;font:16px sans-serif;border:1px solid #aabdc7;border-radius:7px;background:#f7fafc;color:#15172f;margin-top:8px}aside>div{padding:14px 16px;margin-top:12px;border-radius:9px}#sponsor{background:#fff1d4;color:#89561e}#state{background:#e7f7f5;color:#154845;white-space:pre-wrap;font:14px/1.85 sans-serif}footer{color:#495f70;margin:0 46px;border-top:1px solid #dae6ed;padding:14px 0;font:13px/1.5 sans-serif;word-break:break-all}#dynamic{padding:9px 14px;border-left:3px solid #419899;margin:14px 0}#adframe,video{width:2px;height:2px;border:none;position:absolute;right:0;bottom:0}canvas{display:block;border-radius:11px;max-width:100%;height:auto}#testimg{position:absolute;right:1px;bottom:1px}
+</style><body><header><svg width="31" height="31" viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="16" fill="#046865"/><path d="M4 21Q9 17 15 20T28 20M15 6L8 17H15ZM18 9V17H24Z" stroke="white" stroke-width="1.6"/></svg><b>潮汐手记</b><small>本地测试页 · <span id="port"></span></small><span id="pod"></span></header>
+<main><article><b>夜航日志　 /　 03</b><h1>月亮升起之前，船已入港</h1><p id="copy">下午六点，港口的雾慢慢散了。远处只剩一条细细的水平线，白帆从山的阴影里穿过。我们在码头尽头坐下，听见了潮水撞击石阶的声音。</p>
+<p>窗边，记录器上的数字从 18:24 跳到 18:25。<a href="#note">打开记录</a></p><div id="dynamic">下一班渡船　19:40　·　西岸码头</div>
+<label id="note">临时笔记<input id="field" value="" placeholder="切换网页配色时不刷新页面"></label>
+</article><aside><canvas id="view" width="268" height="120"></canvas><div class="Zi_ad_a_H" id="sponsor">广告位测试 · 中文规则</div><div id="state"></div><small>资源为本机模拟，不连接广告网络。</small></aside></main><footer id="ua"></footer><video muted></video>
+<img alt="" id="testimg" src="/avshow_cn1.gif"><iframe title="frame check" id="adframe" src="/topad.html"></iframe>
+<script src="/aclib.js"></script><script src="/static/js/pages/dialogAd.js"></script><script src="/article.js"></script>
+<!-- One lookalike and one positive-rule match allowed by a first-party exception. -->
+<script src="/aclib.jsx"></script><script src="/aclib.js/assets/js/advertisement.js"></script>
+<script>
+const $ = s=>document.getElementById(s), c = $('view').getContext('2d'), mode=matchMedia('(prefers-color-scheme:dark)');
+const sky=c.createLinearGradient(0,0,0,120);sky.addColorStop(0,'#103654');sky.addColorStop(1,'#7cdace');c.fillStyle=sky;c.fillRect(0,0,268,120);c.fillStyle='#fff4bd';c.beginPath();c.arc(195,37,17,0,Math.PI*2);c.fill();
+for(let i=0;i<3;i++){c.fillStyle=['#447788','#15415e','#072d45'][i];c.beginPath();c.moveTo(0,120);for(let x=0;x<=268;x++)c.lineTo(x,62+i*20+Math.sin(.049*x+2*i)*10+Math.sin(.08*x)*7);c.lineTo(268,120);c.fill()}
+$('port').textContent=location.port==='8765'?'甲站':'乙站';$('ua').textContent=navigator.userAgent;
+const fixed=document.createElement('style');fixed.textContent='#dynamic{background:#ecf7f6;color:#114747}';document.head.append(fixed);
+let prev='',hit=0;fetch('/openrtb2/auction').then(r=>r.text()).then(t=>hit=+(t==='yes')).catch(()=>{});
+window.addEventListener('keydown',e=>{if(e.key==='c'&&e.target!==$('field'))location.port=location.port==='8765'?'8766':'8765';if(e.key==='j'&&e.target!==$('field')){const s=document.createElement('style');s.textContent='#dynamic{background:#fffadc!important;color:#181410!important}';document.head.append(s)}});
+function stat(){const color=x=>getComputedStyle(x).backgroundColor;
+ const d={ticket:TICKET,js:navigator.userAgent,look:+!!window.look,allow:+!!window.permitted,bridge:!!window.webkit?.messageHandlers?.board,night:mode.matches,body:color(document.body),dyn:color($('dynamic')),native:color($('pod')),ink:getComputedStyle(document.body).color,
+  ad:getComputedStyle($('sponsor')).display,form:$('field').value.length,typed:$('field').value==='abc',fontsize:getComputedStyle($('copy')).fontSize,video:getComputedStyle(document.querySelector('video')).objectFit,
+  api:typeof window.DarkReader,chrome:typeof window.chrome,marker:document.documentElement.hasAttribute('data-darkreader-mode'),frame:+!!window.sub,base:+!!window.first,zh:+!!window.second,keep:+!!window.story,img:+!!$('testimg').naturalWidth,hit};
+ const now=JSON.stringify(d);$('ua').textContent=d.js;if(now===prev)return;prev=now;$('pod').textContent='网页偏好 · '+(d.night?'深色':'浅色');
+ $('state').textContent='正文脚本　'+(d.keep?'已加载':'未加载')+'\n基础规则样本　'+(d.base?'已加载':'未加载')+'\n中文规则样本　'+(d.zh?'已加载':'未加载');
+ fetch('/sample',{method:'POST',body:now}).catch(()=>{});
+}
+addEventListener('load',()=>{setTimeout(stat,300);setInterval(stat,650)});
+</script></body></html>
