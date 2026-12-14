@@ -117,7 +117,7 @@ def run(image, out, ram, pace):
         p = values(s, "Prefs", PREF, 1024)
         slots = [values(s, "Style-%d" % i, SLOT, 512) for i in (1, 2, 3)]
         require(
-            p["version"] == 1100 and p["engine"] == 2 and p["note_all"] == 1 and not p["share_text"],
+            p["version"] == 1201 and p["engine"] == 2 and p["note_all"] == 1 and not p["share_text"],
             "different application preferences",
         )
         require(

@@ -890,8 +890,8 @@ static void create(Tab *t) {
     webkit_settings_set_media_playback_requires_user_gesture(s, FALSE);
     webkit_settings_set_enable_smooth_scrolling(s, FALSE);
     webkit_settings_set_enable_page_cache(s, FALSE);
-    webkit_settings_set_default_font_family(s, "DejaVu Sans");
-    webkit_settings_set_sans_serif_font_family(s, "DejaVu Sans");
+    webkit_settings_set_default_font_family(s, "MiSans");
+    webkit_settings_set_sans_serif_font_family(s, "MiSans");
     gtk_container_add(GTK_CONTAINER(t->window), GTK_WIDGET(v));
 #define ON(name, cb) g_signal_connect(v, name, G_CALLBACK(cb), t)
     ON("draw", draw_view);

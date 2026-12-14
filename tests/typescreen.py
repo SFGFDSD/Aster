@@ -25,8 +25,8 @@ def twice(u, x, y):
 
 def specimen(dark, light):
     return (
-        """<!doctype html><meta charset=UTF-8><title>文字校样 · 15 px</title>
-    <style>body{margin:0}textarea{box-sizing:border-box;display:block;resize:none;padding:18px 22px;width:100%%;height:155px;letter-spacing:0;font:400 15px / 22px 'DejaVu Sans','WenQuanYi Zen Hei',sans-serif;border:0;outline:none}
+        """<!doctype html><meta charset=UTF-8><title>文字校样 · 17 px</title>
+    <style>body{margin:0}textarea{box-sizing:border-box;display:block;resize:none;padding:18px 22px;width:100%%;height:155px;letter-spacing:0;font:400 17px / 26px sans-serif;border:0;outline:none}
     body,textarea{color:#%s;background:#%s}textarea+textarea{color:#%s;background:#%s}</style>"""
         % (*dark, *light)
         + "".join("<textarea readonly spellcheck=false>" + SAMPLE + "</textarea>" for i in range(2))

@@ -31,7 +31,7 @@ def run(image, out):
     source = d / "fields.txt"
     source.write_bytes(TEXT.encode())
     subprocess.run([sys.executable, R / "tools/transfer.py", "import", p, d / "input", source], check=True)
-    seed = d / "input/Aster-0.11.0.vdi"
+    seed = d / "input/Aster-0.12.0-dev.1.vdi"
     with VM(seed, d / "live", ram=1160) as u:
         u.move(31, 772)
         snap(u, "hover", 3.45)

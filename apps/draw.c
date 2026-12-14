@@ -1,4 +1,5 @@
 #include "aster.h"
+#include <pango/pangofc-font.h>
 static PangoLayout *layout;
 static PangoFontDescription *font[90][2];
 void color(unsigned c, double a) {
@@ -61,10 +62,10 @@ void type_layout(PangoLayout *layout) {
     if (!pango_cairo_context_get_font_options(p) || !g_object_get_data(G_OBJECT(layout), "aster-type")) {
         cairo_font_options_t *opt = cairo_font_options_create();
         cairo_font_options_set_antialias(opt, CAIRO_ANTIALIAS_GRAY);
-        cairo_font_options_set_hint_style(opt, CAIRO_HINT_STYLE_FULL);
-        cairo_font_options_set_hint_metrics(opt, CAIRO_HINT_METRICS_ON);
+        cairo_font_options_set_hint_style(opt, CAIRO_HINT_STYLE_NONE);
+        cairo_font_options_set_hint_metrics(opt, CAIRO_HINT_METRICS_OFF);
         pango_cairo_context_set_font_options(p, opt);
-        pango_context_set_round_glyph_positions(p, TRUE);
+        pango_context_set_round_glyph_positions(p, FALSE);
         cairo_font_options_destroy(opt);
         g_object_set_data(G_OBJECT(layout), "aster-type", GINT_TO_POINTER(1));
     }
@@ -84,81 +85,46 @@ void ink_origin(double x, double y) {
     cairo_device_to_user(cr, &x, &y);
     cairo_move_to(cr, x, y);
 }
-/* Calibrate small coverage values instead of forcing synthetic bold. The
- * symmetric transfer fixes 0, 1/2 and 1, changing coverage at most 18/255.
- * It operates on each glyph mask BEFORE colour, never sharpens a captured
- * screen, touches neighbours, requests subpixels or changes caret metrics.
- * Use a bounded, clipped device-pixel tile. Keep the vector path for exports. */
+/* Render outlines on the final target and CTM. Editing, selection and display
+ * share one layout. No device tile, nonlinear ink transfer or enlarged mask. */
 void ink_show(PangoLayout *p) {
-    static unsigned char ramp[256];
-    if (!ramp[255])
-        for (int i = 0; i < 256; i++) {
-            double a = i / 255.;
-            ramp[i] = (unsigned char)lround(255 * (a + .72 * a * (1 - a) * (2 * a - 1)));
+    static int seen;
+    if (diagnostics && seen != 3) {
+        PangoLayoutLine *line = pango_layout_get_line_readonly(p, 0);
+        for (GSList *item = line ? line->runs : NULL; item; item = item->next) {
+            PangoLayoutRun *run = item->data;
+            PangoFont *font = run->item->analysis.font;
+            if (!PANGO_IS_FC_FONT(font))
+                continue;
+            FcPattern *fc = pango_fc_font_get_pattern(PANGO_FC_FONT(font));
+            FcChar8 *file = NULL;
+            int weight = 0;
+            if (FcPatternGetString(fc, FC_FILE, 0, &file) == FcResultMatch &&
+                FcPatternGetInteger(fc, FC_WEIGHT, 0, &weight) == FcResultMatch) {
+                int bit = weight >= FC_WEIGHT_DEMIBOLD ? 2 : 1;
+                if (!(seen & bit) && g_str_has_prefix((char *)file, "/system/fonts/MiSans-")) {
+                    fprintf(stderr, "[ink] %s role=%d gray unhinted direct\n", base((char *)file), weight);
+                    seen |= bit;
+                }
+            }
         }
-    if (cairo_surface_get_type(cairo_get_target(cr)) != CAIRO_SURFACE_TYPE_IMAGE) {
-        pango_cairo_show_layout(cr, p);
-        return;
     }
-    double x, y, left, top, right, bottom;
-    cairo_get_current_point(cr, &x, &y);
-    PangoRectangle ink;
-    pango_layout_get_pixel_extents(p, &ink, NULL);
-    if (ink.width <= 0 || ink.height <= 0)
-        return;
-    cairo_clip_extents(cr, &left, &top, &right, &bottom);
-    left = MAX(left, x + ink.x - 3);
-    top = MAX(top, y + ink.y - 3);
-    right = MIN(right, x + ink.x + ink.width + 3);
-    bottom = MIN(bottom, y + ink.y + ink.height + 3);
-    if (left >= right || top >= bottom)
-        return;
-    if ((right - left) * (bottom - top) > 1280 * 900) {
-        pango_cairo_show_layout(cr, p);
-        return;
-    }
-    cairo_save(cr);
-    cairo_rectangle(cr, left, top, right - left, bottom - top);
-    cairo_clip(cr);
-    cairo_push_group_with_content(cr, CAIRO_CONTENT_ALPHA);
-    cairo_set_source_rgba(cr, 1, 1, 1, 1);
-    cairo_move_to(cr, x, y);
     pango_cairo_show_layout(cr, p);
-    cairo_surface_t *s = cairo_get_group_target(cr);
-    if (!cairo_surface_status(s) && cairo_surface_get_type(s) == CAIRO_SURFACE_TYPE_IMAGE &&
-        cairo_image_surface_get_format(s) == CAIRO_FORMAT_A8) {
-        cairo_surface_flush(s);
-        unsigned char *pixels = cairo_image_surface_get_data(s);
-        int w = cairo_image_surface_get_width(s), h = cairo_image_surface_get_height(s),
-            stride = cairo_image_surface_get_stride(s);
-        for (int j = 0; j < h; j++) {
-            unsigned char *a = pixels + j * stride;
-            for (int i = 0; i < w; i++)
-                a[i] = ramp[a[i]];
-        }
-        cairo_surface_mark_dirty(s);
-    }
-    cairo_pattern_t *mask = cairo_pop_group(cr);
-    cairo_pattern_set_filter(mask, CAIRO_FILTER_NEAREST);
-    cairo_mask(cr, mask);
-    cairo_pattern_destroy(mask);
-    cairo_restore(cr);
 }
 static void style(const char *s, int size, int bold) {
     if (!layout)
         layout = pango_cairo_create_layout(cr);
     type_layout(layout);
-    if (size >= 11 && size <= 13)
-        size++;
+    /* Make room for complex Han strokes rather than darkening the mask. */
     if (size >= 11 && size < 24)
-        size += cfg.scale;
+        size += (size <= 14 ? 2 : size <= 17) + cfg.scale;
     size = CLAMP(size, 7, 89);
     bold = !!bold;
     if (!font[size][bold]) {
         PangoFontDescription *fd = pango_font_description_new();
         font[size][bold] = fd;
-        pango_font_description_set_family(fd, "DejaVu Sans, WenQuanYi Zen Hei");
-        pango_font_description_set_weight(fd, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+        pango_font_description_set_family(fd, SHELL_FONT);
+        pango_font_description_set_weight(fd, bold ? PANGO_WEIGHT_SEMIBOLD : PANGO_WEIGHT_NORMAL);
         pango_font_description_set_absolute_size(fd, size * PANGO_SCALE);
     }
     pango_layout_set_font_description(layout, font[size][bold]);

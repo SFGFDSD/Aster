@@ -1,5 +1,5 @@
 # All transient products stay off the source tree.
-WORK ?= /var/tmp/aster-0.11.0
+WORK ?= /var/tmp/aster-0.12.0-dev.1
 LW ?= $(WORK)/lwip/src
 O = $(WORK)/obj
 TRACE ?= 0

@@ -105,9 +105,9 @@ __attribute__((force_align_arg_pointer)) void _start(void) {
     struct utsname build;
     test(!sys(uname, &build, 0, 0));
     test(literal(build.sysname, "Aster"));
-    test(literal(build.release, "0.11.0"));
+    test(literal(build.release, "0.12.0-dev.1"));
     test(literal(build.machine, "x86_64"));
-    say("PASS uname Aster 0.11.0 x86_64");
+    say("PASS uname Aster 0.12.0-dev.1 x86_64");
     test(sys(mkdir, OLD, 0755, 0) == 0);
     test(sys(mkdir, OLD "/空", 0755, 0) == 0);
     f = make(OLD NOTE);

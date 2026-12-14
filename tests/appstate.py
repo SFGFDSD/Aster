@@ -35,7 +35,7 @@ def prepare(image, d):
     subprocess.run(
         [sys.executable, R / "tools/transfer.py", "import", image, d / "input", *pages], check=True
     )
-    return d / "input/Aster-0.11.0.vdi"
+    return d / "input/Aster-0.12.0-dev.1.vdi"
 
 
 def work(u):

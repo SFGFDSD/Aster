@@ -46,7 +46,7 @@ def run(image, d, ram, pace):
     subprocess.run(
         [sys.executable, R / "tools/transfer.py", "import", image, d / "input", html], check=True
     )
-    src = d / "input/Aster-0.11.0.vdi"
+    src = d / "input/Aster-0.12.0-dev.1.vdi"
     v = inspect(src)[2]
     icon = K + b"Icon-101"
     for step in ("files", "cold", "manual"):

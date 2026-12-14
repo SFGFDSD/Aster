@@ -37,7 +37,7 @@ def describe(im, base, ink):
 def main(old, new, out):
     out.mkdir()
     samples = []
-    for version, root in [("0.10.1", old), ("0.11.0", new)]:
+    for version, root in [("0.10.1", old), ("0.12.0-dev.1", new)]:
         for name, z in SPEC:
             dark = name.startswith("dark")
             base, ink = (

@@ -84,31 +84,78 @@ void edit_field(Editor *e, int x, int y, int w, int h, int a, int k, const char 
         label(e->value, x + 11, y + h / 2, w - 20, 14, 0, INK, -1);
     edit_hit(e, a, k, (Box){x, y, w, h}, x + 11, 14);
 }
-static void project_wall(void);
-void update_wall(void) {
-    if (wallpaper)
-        cairo_surface_destroy(wallpaper);
-    wallpaper = load_image(cfg.wall == 6 ? cfg.custom : wallfiles[cfg.wall], 2048);
-    if (!wallpaper) {
-        cfg.wall = 0;
-        wallpaper = load_image(wallfiles[0], 1280);
-        toast("已回退到内置壁纸");
-    }
-    project_wall();
+/* Keep just the selected source (also used on the new-tab card) and one
+ * native-size backdrop. No logical size enters the wallpaper transform. */
+static int paper_id = -1, cached_fit = -1, cached_w, cached_h;
+static char paper_path[512];
+static const char *paper_for_output(void) {
+    if (cfg.wall == 6)
+        return cfg.custom;
+    if (cfg.wall)
+        return wallfiles[cfg.wall];
+    double sx = hw.width / 1280., sy = hw.height / 800.;
+    double level = cfg.fit ? MIN(sx, sy) : MAX(sx, sy);
+    if (level <= 1 || hw.ram_free < 88)
+        return MEDIA "/Inlet-1x.png";
+    if (level <= 2 || hw.ram_free < 152)
+        return MEDIA "/Inlet-2x.png";
+    return wallfiles[0];
 }
-static void project_wall(void) {
-    cairo_t *prior = cr;
-    cr = cairo_create(background);
-    rect(0, 0, MW(), MH(), 0, 0x102234, 1);
+static cairo_surface_t *paper_read(const char *file, int personal) {
+    /* Only packaged immutable PNGs go directly through Cairo. User images
+     * still take the bounded loader, with the same byte and pixel limits. */
+    cairo_surface_t *s = personal ? load_image(file, 2048) : cairo_image_surface_create_from_png(file);
+    if (s && cairo_surface_status(s))
+        g_clear_pointer(&s, cairo_surface_destroy);
+    return s;
+}
+static void project_wall(int force) {
+    const char *file = paper_for_output();
+    int width = hw.width, height = hw.height;
+    int reload = !wallpaper || cfg.wall != paper_id || !EQ(file, paper_path) || (force && cfg.wall == 6);
+    if (!reload && cfg.fit == cached_fit && cached_w == width && cached_h == height)
+        return;
+    gint64 start = g_get_monotonic_time();
+    if (reload) {
+        g_clear_pointer(&wallpaper, cairo_surface_destroy);
+        wallpaper = paper_read(file, cfg.wall == 6);
+        if (!wallpaper) {
+            cfg.wall = 0;
+            file = MEDIA "/Inlet-1x.png";
+            wallpaper = paper_read(file, 0);
+            toast("已回退到内置壁纸");
+        }
+        paper_id = cfg.wall;
+        STR(paper_path, file);
+    }
+    cached_fit = cfg.fit;
+    cached_w = width;
+    cached_h = height;
+    cairo_t *b = cairo_create(background);
+    cairo_set_source_rgb(b, 0x10 / 255., 0x22 / 255., 0x34 / 255.);
+    cairo_paint(b);
     if (wallpaper) {
         int iw = cairo_image_surface_get_width(wallpaper), ih = cairo_image_surface_get_height(wallpaper);
-        double f =
-            cfg.fit ? MIN((double)MW() / iw, (double)MH() / ih) : MAX((double)MW() / iw, (double)MH() / ih);
-        int w = iw * f + .5, h = ih * f + .5;
-        picture(wallpaper, (MW() - w) / 2, (MH() - h) / 2, w, h, 1);
+        double sx = (double)width / iw, sy = (double)height / ih;
+        double f = cfg.fit ? MIN(sx, sy) : MAX(sx, sy);
+        int w = MAX(1, (int)lround(iw * f)), h = MAX(1, (int)lround(ih * f));
+        cairo_translate(b, (width - w) / 2, (height - h) / 2);
+        cairo_rectangle(b, 0, 0, w, h);
+        cairo_clip(b);
+        cairo_scale(b, (double)w / iw, (double)h / ih);
+        cairo_set_source_surface(b, wallpaper, 0, 0);
+        cairo_pattern_set_extend(cairo_get_source(b), CAIRO_EXTEND_PAD);
+        cairo_pattern_set_filter(cairo_get_source(b), CAIRO_FILTER_GOOD);
+        cairo_paint(b);
+        fprintf(stderr, "[wall] %s decoded=%dx%d projection=%dx%d native=%dx%d fit=%d read=%d ms=%ld\n",
+                cfg.wall == 6 ? "custom" : base(file), iw, ih, w, h, width, height, cfg.fit, reload,
+                (long)((g_get_monotonic_time() - start) / 1000));
     }
-    cairo_destroy(cr);
-    cr = prior;
+    cairo_destroy(b);
+    dirty = 1;
+}
+void update_wall(void) {
+    project_wall(1);
     dirty = 1;
 }
 int front(void) {
@@ -152,10 +199,8 @@ static void reflow(int reload) {
         if (webwin(i))
             web_size(i);
     }
-    if (reload || !wallpaper)
-        update_wall();
-    else
-        project_wall();
+    project_wall(reload && cfg.wall == 6);
+    dirty = 1;
 }
 void set_scale(void) {
     reflow(1);
@@ -628,8 +673,11 @@ static void frame(void) {
         layer = fullpage;
         paint_web(fullpage);
     } else {
+        cairo_save(cr);
+        cairo_identity_matrix(cr);
         cairo_set_source_surface(cr, background, 0, 0);
         cairo_paint(cr);
+        cairo_restore(cr);
         layer = DESK;
         paint_files(DESK);
         if (!peek)
@@ -1473,6 +1521,7 @@ int desktop_mode(int w, int h) {
     cairo_surface_destroy(background);
     screen = a;
     background = b;
+    cached_w = cached_h = 0;
     cr = c;
     syscall(AS_QUERY, &hw, sizeof hw, ASTER_INFO_VERSION);
     tip = peek = hoverpeek = snap = hint_at = 0;
@@ -1551,8 +1600,8 @@ int main(void) {
         if (!gtk_init_check(NULL, NULL))
             return 2;
     }
-    screen = cairo_image_surface_create(CAIRO_FORMAT_RGB24, MW(), MH());
-    background = cairo_image_surface_create(CAIRO_FORMAT_RGB24, MW(), MH());
+    screen = cairo_image_surface_create(CAIRO_FORMAT_RGB24, hw.width, hw.height);
+    background = cairo_image_surface_create(CAIRO_FORMAT_RGB24, hw.width, hw.height);
     cr = cairo_create(screen);
     init_settings();
     set_scale();
@@ -1563,7 +1612,7 @@ int main(void) {
         toast(hw.fs_health == 1 ? "使用可读的一代 · 只读保护，先备份再离线恢复"
                                 : "个人卷异常，已锁定写入，请从副本恢复");
     run(NULL);
-    fprintf(stderr, "[Aster] desktop ready %dx%d · 0.11.0 Inlet\n", MW(), MH());
+    fprintf(stderr, "[Aster] desktop ready %dx%d · 0.12.0-dev.1 Inlet\n", MW(), MH());
     g_timeout_add(13, run, NULL);
     gtk_main();
     return 0;

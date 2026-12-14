@@ -5,7 +5,7 @@
  * streams are opened as read-only bytes, never written from a prefix. */
 static Editor title, body;
 static int draft_ok, draft_blocked;
-static int edited, hexmode, zoom = 15, scroll, cur_y, cur_x, top_y, body_height, offset_x;
+static int edited, hexmode, zoom = 17, scroll, cur_y, cur_x, top_y, body_height, offset_x;
 static char opened[512], proposed[512], query[200];
 static uint64_t original_id, nextdraft;
 static uint32_t original_crc;
@@ -536,12 +536,12 @@ void paint_notes(Win *w) {
         page = pango_cairo_create_layout(cr);
     type_layout(page);
     PangoFontDescription *font =
-        pango_font_description_from_string(hexmode ? "DejaVu Sans Mono" : "DejaVu Sans, WenQuanYi Zen Hei");
-    pango_font_description_set_absolute_size(font, (zoom + cfg.scale) * PANGO_SCALE);
+        pango_font_description_from_string(hexmode ? "DejaVu Sans Mono" : SHELL_FONT);
+    pango_font_description_set_absolute_size(font, (zoom + 2 * cfg.scale) * PANGO_SCALE);
     pango_layout_set_font_description(page, font);
     pango_font_description_free(font);
     pango_layout_set_text(page, body.value, -1);
-    pango_layout_set_spacing(page, 5 * PANGO_SCALE);
+    pango_layout_set_spacing(page, 6 * PANGO_SCALE);
     pango_layout_set_width(page, width * PANGO_SCALE);
     pango_layout_set_wrap(page, PANGO_WRAP_WORD_CHAR);
     int h;
@@ -550,7 +550,7 @@ void paint_notes(Win *w) {
     PangoRectangle caret;
     pango_layout_get_cursor_pos(page, body.cursor, &caret, NULL);
     cur_y = caret.y / PANGO_SCALE;
-    cur_x = caret.x / PANGO_SCALE;
+    cur_x = PANGO_PIXELS(caret.x);
     if (offset_x) {
         scroll = CLAMP(scroll, cur_y + zoom + 9 - body_height, cur_y);
         offset_x = 0;

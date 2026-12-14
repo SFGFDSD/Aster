@@ -138,7 +138,7 @@ def execute(vm, transfer, d, ram, pace):
     # The new Inbox container takes the actual transfer time, independent of
     # its children. Validate each of the 14 input timestamps, not that clock.
     require(all(r["mtime_utc"] == 1709222399 for r in after["entries"][1:]), "wrong member mtime")
-    a = j / "input/Aster-0.11.0.vdi"
+    a = j / "input/Aster-0.12.0-dev.1.vdi"
     cmd("verify.py", "--system", sid, "--vm", a.with_suffix(".vbox"), a)
     exercise(a, j, ram, pace, kit)
     cmd("check_exchange.py", "verify", j / "sent")

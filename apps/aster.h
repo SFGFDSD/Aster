@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../api.h"
+#define SHELL_FONT "MiSans, DejaVu Sans, WenQuanYi Zen Hei"
 #define DOCS "/home/aster/Documents"
 #define MEDIA "/system/media"
 #define START "file:///system/start.html"
@@ -128,7 +129,7 @@ typedef struct {
     int fixedpack;
     char custom[512], home[512];
 } Config;
-_Static_assert(sizeof(Config) == 1272 && offsetof(Config, share_text) == 76, "0.11.0 fresh profile");
+_Static_assert(sizeof(Config) == 1272 && offsetof(Config, share_text) == 76, "0.12.0-dev.1 fresh profile");
 typedef struct {
     int enabled, id, place, glyph;
     Box saved;

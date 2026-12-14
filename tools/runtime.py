@@ -117,17 +117,7 @@ ctx.load_verify_locations(cadata=stock)
 print("Mozilla roots:", ctx.cert_store_stats()["x509_ca"])
 text("/etc/ssl/certs/ca-certificates.crt", stock)
 manifest["/etc/ssl/certs/ca-certificates.crt"] = "ca-certificates:mozilla"
-text(
-    "/etc/fonts/fonts.conf",
-    """<?xml version="1.0"?>
-<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-<fontconfig><dir>/system/fonts</dir><cachedir>/var/cache/fontconfig</cachedir>
-<alias><family>sans-serif</family><prefer><family>DejaVu Sans</family><family>WenQuanYi Zen Hei</family></prefer></alias>
-<alias><family>monospace</family><prefer><family>DejaVu Sans Mono</family><family>WenQuanYi Zen Hei</family></prefer></alias>
-<alias><family>serif</family><prefer><family>DejaVu Sans</family><family>WenQuanYi Zen Hei</family></prefer></alias>
-<match target="pattern"><test name="family" compare="eq"><string>Arial</string></test><edit name="family" mode="prepend" binding="strong"><string>DejaVu Sans</string></edit></match>
-</fontconfig>""",
-)
+text("/etc/fonts/fonts.conf", Path(__file__).with_name("fonts.conf").read_text())
 text("/etc/hosts", "127.0.0.1 localhost aster\n")
 text("/etc/nsswitch.conf", "hosts: files dns\npasswd: files\ngroup: files\n")
 text("/etc/passwd", "aster:x:1000:1000:Aster:/home/aster:/system/aster\n")

@@ -33,7 +33,7 @@ def run(image, out, ram, pace):
         [sys.executable, R / "tools/transfer.py", "import", image, out / "input", raw, txt],
         check=True,
     )
-    src = out / "input/Aster-0.11.0.vdi"
+    src = out / "input/Aster-0.12.0-dev.1.vdi"
     base = inspect(src)[2]
     with VM(src, out / "work", ram=ram, pace=pace) as u:
         open_file(u, raw.name)

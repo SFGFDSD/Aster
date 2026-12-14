@@ -39,7 +39,9 @@ def stage(w, src):
 def update(w):
     here = Path(__file__).resolve().parents[1]
     a = w / "root/system"
-    (a/"Release").write_bytes(b"0.11.0\n")
+    from embedded import install
+    install(w, a)
+    (a / "Release").write_bytes(b"0.12.0-dev.1\n")
     shutil.copyfile(w / "aster", a / "aster")
     (a / "aster").chmod(0o755)
     shutil.copyfile(w / "libgstastersink.so", a / "gst/libgstastersink.so")
@@ -61,6 +63,7 @@ def update(w):
 
     (a / "ThirdParty.txt").write_bytes(
         lzma.decompress((here / "third-party/NOTICES.txt.xz").read_bytes())
+        + (w / "addition.txt").read_bytes()
     )
 
 
