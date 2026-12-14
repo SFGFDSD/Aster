@@ -118,11 +118,14 @@ void disk_io(u32 sector, u32 count, void *data, int writing) {
         panic("system extent IO failed %u", sector);
 }
 static u32 *fb;
-static int pitch;
+static int pitch, stable_lines;
 /* One bounded scan-out cache, also used for restoring the software cursor.
  * It is never exposed as a writable map to an application. */
 static u32 shadow[MODE_MAX_W * MODE_MAX_H] AL(4096);
 static int force_frame;
+static inline u32 *saved_line(int y) {
+    return shadow + y * (stable_lines ? MODE_MAX_W : hw.width);
+}
 HostLink bridge;
 static u16 dispi(unsigned index) {
     outw(0x1ce, index);
@@ -149,9 +152,38 @@ static void identify_display(void) {
         return;
     /* Conservative bound: do not assume 64 MiB just because our XML sets it. */
     bridge.video_bytes = min((u64)rows * w * 4, 0x100000000UL - phys(fb));
+    /* VBoxVGA: the GUI may still consume the previous framebuffer while
+     * geometry is changing. Negotiate one physical row size before the first
+     * OS frame. A read-back and full aperture bound are required. This path
+     * is NOT assumed for standard VGA, smaller devices or unknown firmware. */
+    if (!step && bridge.video_bytes > (u64)MODE_MAX_W * MODE_MAX_H * 4 && !dispi(8) && !dispi(9)) {
+        set_dispi(6, MODE_MAX_W);
+        if (dispi(6) == MODE_MAX_W && dispi(7) >= MODE_MAX_H) {
+            stable_lines = 1;
+            pitch = MODE_MAX_W;
+            logk("[scan] live VBoxVGA stride=%d rows=%u\n", pitch, (unsigned)dispi(7));
+        } else {
+            set_dispi(6, w);
+            if (dispi(6) != w)
+                return;
+        }
+    }
     bridge.flags |= LINK_MODE | (step ? LINK_STEP8 : 0);
 }
 static int program(int w, int h) {
+    if (stable_lines) {
+        /* Writing the visible X resolution also sets virtual width. Restore
+         * the negotiated stride immediately and leave the linear adapter on.
+         * No mode disable/enable, no clear, no flip through VGA, no BPP change. */
+        if (dispi(1) != w) {
+            set_dispi(1, w);
+            set_dispi(6, MODE_MAX_W);
+        } else if (dispi(6) != MODE_MAX_W)
+            set_dispi(6, MODE_MAX_W);
+        set_dispi(2, h);
+        return (dispi(4) & 1) && dispi(1) == w && dispi(2) == h && dispi(3) == 32 && dispi(6) == MODE_MAX_W &&
+               dispi(7) >= h && !dispi(8) && !dispi(9);
+    }
     set_dispi(4, 0);
     set_dispi(1, w);
     set_dispi(2, h);
@@ -173,7 +205,7 @@ static void pointer(int draw) {
         const char *s = arrow[y - hw.y];
         for (int x = hw.x; x < hw.width && *s; x++, s++)
             if (*s != ' ')
-                fb[y * pitch + x] = draw ? (*s == '#' ? 0xffffff : 0x101010) : shadow[y * hw.width + x];
+                fb[y * pitch + x] = draw ? (*s == '#' ? 0xffffff : 0x101010) : saved_line(y)[x];
     }
 }
 static void video_init(void) {
@@ -199,7 +231,7 @@ static void video_init(void) {
                 c = 0x66eed5;
             if (a < 72)
                 c = 0xffd091;
-            fb[y * pitch + x] = shadow[y * hw.width + x] = c;
+            fb[y * pitch + x] = saved_line(y)[x] = c;
         }
     pointer(1);
 }
@@ -214,7 +246,7 @@ static void blit(u32 *s, int stride, int x, int y, int w, int h) {
     if (!x && !y && w == hw.width && h == hw.height)
         force_frame = 0;
     for (int j = 0; j < h; j++) {
-        u32 *d = shadow + (y + j) * hw.width + x;
+        u32 *d = saved_line(y + j) + x;
         const u32 *b = s + j * stride;
         int l = 0, r = w;
         while (!fresh && l + 4 <= r && *(u64 *)(d + l) == *(u64 *)(b + l) &&
@@ -258,6 +290,8 @@ static void queue(Event e) {
  * Do not stretch glyphs. Copy in the safe direction for overlapping strides;
  * a row scratch keeps near-equal sizes linear even on a software CPU. */
 static void retain_view(int w, int h) {
+    if (stable_lines)
+        return; /* both old and new viewports already address the same rows */
     static u32 row[MODE_MAX_W] AL(64);
     int old = hw.width, rows = min(h, hw.height), keep = min(w, old);
     if (w != old) {
@@ -287,7 +321,21 @@ static int resolution(u64 w, u64 h) {
     pointer(0);
     /* Never expose an earlier larger frame when VRAM clear is suppressed. */
     u64 old = (u64)hw.width * hw.height;
-    if (w * h > old)
+    if (stable_lines) {
+        /* Fill any exposed strip before, not after, publishing geometry.
+         * Include both intermediate rectangles for a width/height swap.
+         * Do not overwrite the portion still visible at the old size. */
+        int right = w > (u64)hw.width ? (int)w : hw.width;
+        int bottom = h > (u64)hw.height ? (int)h : hw.height;
+        for (int y = 0; y < bottom; ++y) {
+            int from = y < hw.height ? hw.width : 0;
+            if (from < right) {
+                memset(saved_line(y) + from, 0x14, (right - from) * 4);
+                memset(fb + y * pitch + from, 0x14, (right - from) * 4);
+            }
+        }
+        asm volatile("sfence" ::: "memory");
+    } else if (w * h > old)
         memset(fb + old, 0x14, (w * h - old) * 4);
     if (!program(w, h)) {
         int restored = program(hw.width, hw.height);
@@ -304,7 +352,9 @@ static int resolution(u64 w, u64 h) {
     retain_view(w, h);
     hw.x = hw.x * w / hw.width;
     hw.y = hw.y * h / hw.height;
-    pitch = hw.width = w;
+    hw.width = w;
+    if (!stable_lines)
+        pitch = w;
     hw.height = h;
     pointer(1);
     force_frame = 1; /* never compare against pixels from the old geometry */
