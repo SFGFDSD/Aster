@@ -51,9 +51,11 @@ apps(){
     if [[ -n ${H:-} ]]; then flags="$flags ${flags//-I\/usr\//-I$H\/usr\/}"; fi
     libs=$(pkg-config --libs "$group")
     if [[ $group == webkit* ]]; then
+      gcc -O2 -Wall "${inc[@]}" $flags "$ROOT/tools/compile_rules.c" "${ld[@]}" \
+          ${libs//-latk-1.0/-l:libatk-1.0.so.0} -o "$WORK/compile-rules"
       # The app exports physical keyboard lookup hooks to the dynamic GTK library.
       gcc -O2 -ffile-prefix-map="$ROOT"=/aster-src -ffile-prefix-map="$WORK"=/aster-build -ffile-prefix-map="${H:-$ROOT}"=/ -Wall -Wno-deprecated-declarations -Wno-misleading-indentation \
-          -Wl,--export-dynamic "${inc[@]}" $flags "$ROOT"/apps/{desktop,editor,web,browser,library,draw,files,keyboard,display,integration,preferences,notes,archive,sites,favicon,webstore,profile,atlas,vault,looks,shelf,rules}.c \
+          -Wl,--export-dynamic "${inc[@]}" $flags "$ROOT"/apps/{desktop,editor,web,browser,library,draw,files,keyboard,display,integration,preferences,notes,archive,sites,favicon,webstore,profile,atlas,vault,looks,shelf,rules,enhance}.c \
           "${ld[@]}" ${libs//-latk-1.0/-l:libatk-1.0.so.0} -lpangoft2-1.0 -lfontconfig -lm -lz -lwebp -lsqlite3 -o "$WORK/aster"
     else
       gcc -O2 -Wall -fPIC -shared "${inc[@]}" $flags "$ROOT/apps/sound.c" \

@@ -96,5 +96,12 @@ int profile_ready(void);
 void profile_watch(void);
 
 void watch_menu(WebKitUserContentManager *);
+const char *origin_of(const char *, char [512]);
+void addon_boot(void);
+void addon_sync(Tab *, const char *, int);
+void addon_menu(Tab *);
+void addon_choose(Tab *, int);
+void addon_release(Tab *);
+void addon_close(int);
 
 int profile_bytes(void *, int, const void *, int, const void *);

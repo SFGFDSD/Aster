@@ -156,6 +156,9 @@ typedef struct {
     int allow_once, payload_claimed;
     int web_scale;
     double user_zoom;
+    WebKitUserStyleSheet *video_sheet, *reading_sheet;
+    WebKitUserScript *restore_script, *reading_script;
+    int content_mode, identity;
 } Tab;
 typedef struct {
     Box b;
@@ -415,6 +418,10 @@ enum {
     S_LOOK,
     S_LOOK_OK,
     S_DBL,
+    S_ADDON,
+    S_UA_OK,
+    S_ADDON_RESET,
+    S_ADDON_FORGET,
     W0 = 300,
     W_PAGE,
     W_TAB,
@@ -499,7 +506,8 @@ enum {
     W_CUSTOMOK,
     W_STARTCFG,
     W_UNPIN,
-    W_EDIT
+    W_EDIT,
+    W_ADDON
 };
 void color(unsigned, double);
 void path(int x, int y, int w, int h, double radius);
@@ -666,6 +674,9 @@ void web_mouse(int, Event *);
 void web_context(int, int, int);
 void web_scroll(int, int);
 void web_boot(void);
+void addon_theme(void);
+void addon_act(int, int);
+void addon_paint(int, int, int, int);
 void popup_settings(int action, int key);
 void popup_apply(void);
 int valid_url(const char *, int);

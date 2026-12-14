@@ -312,6 +312,7 @@ void web_boot(void) {
     gdk_screen_set_resolution(gdk_screen_get_default(), 96);
     g_signal_connect_after(gdk_screen_get_default(), "size-changed", G_CALLBACK(new_geometry), NULL);
     library_load();
+    addon_boot();
     fprintf(stderr, "[Aster] WebKitGTK %d.%d.%d, local scheme, GStreamer -> AC97\n",
             webkit_get_major_version(), webkit_get_minor_version(), webkit_get_micro_version());
 }
@@ -732,6 +733,10 @@ static gboolean policy(WebKitWebView *v, WebKitPolicyDecision *decision, WebKitP
                     external(t, s);
                 return TRUE;
             }
+            /* Only the main response, never a subframe, can change the
+             * site's rules when a link or a redirect crosses origins. */
+            if (webkit_response_policy_decision_is_mime_type_supported(p))
+                addon_sync(t, s, 0);
             if (!webkit_response_policy_decision_is_mime_type_supported(p)) {
                 if (app_of(t) >= 0 && s && g_str_has_prefix(s, LOCAL)) {
                     webkit_policy_decision_ignore(decision);
@@ -1125,10 +1130,11 @@ void web_video(Tab *tab) {
                           " box-shadow: none !important; border-radius: 0 !important; }";
         WebKitUserStyleSheet *sheet = webkit_user_style_sheet_new(css, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
                                                                   WEBKIT_USER_STYLE_LEVEL_USER, NULL, NULL);
+        tab->video_sheet = sheet;
         webkit_user_content_manager_add_style_sheet(manager, sheet);
-        webkit_user_style_sheet_unref(sheet);
-    } else {
-        webkit_user_content_manager_remove_all_style_sheets(manager);
+    } else if (tab->video_sheet) {
+        webkit_user_content_manager_remove_style_sheet(manager, tab->video_sheet);
+        g_clear_pointer(&tab->video_sheet, webkit_user_style_sheet_unref);
     }
     toast(tab->native_video ? "视频不放大 · Ctrl M 恢复" : "已恢复网页的视频尺寸");
 }
@@ -1150,7 +1156,10 @@ static void board_commit(WebKitUserContentManager *m, WebKitJavascriptResult *re
 }
 static void board_load(void) {
     WebKitUserContentManager *m = webkit_web_view_get_user_content_manager(board.view);
-    webkit_user_content_manager_remove_all_scripts(m);
+    if (board.restore_script) {
+        webkit_user_content_manager_remove_script(m, board.restore_script);
+        g_clear_pointer(&board.restore_script, webkit_user_script_unref);
+    }
     char *state = NULL;
     gsize len = 0;
     if (g_file_get_contents(DOCS "/.Board.json", &state, &len, NULL) && len < 61440) {
@@ -1162,7 +1171,7 @@ static void board_load(void) {
             webkit_user_script_new(code, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
                                    WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, allow, NULL);
         webkit_user_content_manager_add_script(m, seed);
-        webkit_user_script_unref(seed);
+        board.restore_script = seed;
         g_free(code);
     }
     g_free(state);
@@ -1175,6 +1184,7 @@ void web_tab_release(Tab *t) {
         return;
     withdraw(t);
     if (t->view) {
+        addon_release(t);
         g_signal_handlers_disconnect_by_data(webkit_web_view_get_user_content_manager(t->view), t);
         g_signal_handlers_disconnect_by_data(t->view, t);
         gtk_widget_destroy(t->window);
@@ -1440,6 +1450,7 @@ void web_go(Tab *t, const char *text) {
         create(t);
     if (app_of(t) >= 0)
         site_data(t, 1);
+    addon_sync(t, url, 0);
     webkit_web_view_load_uri(t->view, url);
     g_free(url);
 }
@@ -1595,6 +1606,7 @@ void web_show(int id) {
         active(&board);
 }
 void web_close(int id) {
+    addon_close(id);
     Chrome *c = chrome + id;
     if (id == BOARD)
         web_tab_release(&board);

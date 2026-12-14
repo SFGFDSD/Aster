@@ -47,6 +47,7 @@ static unsigned swatch(int i) {
 void update_theme(void) {
     const Preset *v = &book[cfg.look];
     cfg.light = v->light;
+    addon_theme();
     cfg.top = cfg.rail == 3;
     unsigned high = swatch(cfg.accent);
     theme = (Theme){.ink = v->ink,

@@ -711,9 +711,11 @@ static void snapshot(GObject *o, GAsyncResult *res, gpointer arg) {
             size_t n = strlen(s);
             int ok = 0;
             if (t->seeded) {
-                webkit_user_content_manager_remove_all_scripts(
-                    webkit_web_view_get_user_content_manager(t->view));
-                watch_menu(webkit_web_view_get_user_content_manager(t->view));
+                if (t->restore_script) {
+                    webkit_user_content_manager_remove_script(webkit_web_view_get_user_content_manager(t->view),
+                                                              t->restore_script);
+                    g_clear_pointer(&t->restore_script, webkit_user_script_unref);
+                }
                 t->seeded = 0;
                 if (diagnostics)
                     fprintf(stderr, "[storage] app=%d restore acknowledged\n", sites[k].id);
@@ -815,7 +817,7 @@ static void seed(Tab *t, Site *s) {
             src, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START,
             "AsterState", allow, NULL);
         webkit_user_content_manager_add_script(webkit_web_view_get_user_content_manager(t->view), script);
-        webkit_user_script_unref(script);
+        t->restore_script = script;
         g_free(target);
         t->seeded = 1;
     }

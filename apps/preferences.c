@@ -45,8 +45,8 @@ static Config defaults = {.version = 1201,
 static int pg, mon_offset;
 static Editor find;
 static char *sections[] = {"外观",     "桌面与窗口", "文件与输入", "时间与设备", "存储空间",
-                           "浏览偏好", "网页应用",   "恢复与关于", "显示与主机", "网站资料"};
-static int areas[] = {PHOTO, DESKICON, FILES, HELPICON, TRASH, WEB, APPICON, STATUS, WORLD, WEB};
+                           "浏览偏好", "网页应用",   "恢复与关于", "显示与主机", "网站资料", "网页增强"};
+static int areas[] = {PHOTO, DESKICON, FILES, HELPICON, TRASH, WEB, APPICON, STATUS, WORLD, WEB, STAR};
 int commit(void) {
     return syscall(SYS_sync) == 0;
 }
@@ -398,7 +398,8 @@ void paint_settings(Win *win) {
                           "网页应用管理安装",
                           "版本重置偏好关机重启",
                           "显示器分辨率自适应窗口全屏屏幕鼠标集成共享剪贴板复制粘贴主机增强",
-                          "网站数据来源权限存储缓存本地清理删除持久化弹窗播放"};
+                          "网站数据来源权限存储缓存本地清理删除持久化弹窗播放",
+                          "浏览器扩展插件网页深色暗色模式广告过滤屏蔽阅读身份标识代理例外"};
     static const char *keywords[] = {
         "appearance theme font wallpaper size zoom scale color dark light",
         "desktop taskbar menu windows snap clock icons",
@@ -409,7 +410,8 @@ void paint_settings(Win *win) {
         "web apps install sites favicon indexeddb",
         "about version reset recovery restore restart power shutdown",
         "virtualbox guest additions clipboard display resolution screen mouse integration host",
-        "cookie origin web permissions storage cache indexeddb"};
+        "cookie origin web permissions storage cache indexeddb",
+        "ua user agent chrome android webkit dark reader darkreader adguard filters content extensions"};
     for (int i = 0; i < COUNT(sections); i++) {
         if (find.value[0] && !strstr(sections[i], find.value) && !strstr(hint[i], find.value) &&
             !strcasestr(keywords[i], find.value))
@@ -425,18 +427,24 @@ void paint_settings(Win *win) {
     }
     if (!ri)
         label("无匹配结果", X + 21, Y + 89, 150, 13, 0, DIM, -1);
-    if (H > 507)
+    if (H > 544)
         label("ASTER  /  0.12.0-dev.1", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
     int x = X + 213, y = Y + 73, w = W - 245;
     char b[210];
     label(sections[pg], x, Y + 34, w, 23, 1, INK, -1);
+    if (pg == 10) {
+        addon_paint(x, Y + 64, w, H - 72);
+        return;
+    }
+    if (pg == 5)
+        button(S_CHECK, 10, "网页增强与 UA", x + w - 315, Y + 16, 137, 33, 0);
     if (pg == 9) {
         vault_paint(x, y - 7, w, H - 72);
         return;
     }
     if (pg == 0 || pg == 1 || pg == 2 || pg == 3 || pg == 5)
         button(S_GROUP, pg, "还原此页", x + w - 169, Y + 16, 92, 33, 0);
-    FMT(b, "%02d / 10", pg + 1);
+    FMT(b, "%02d / 11", pg + 1);
     label(b, x + w - 66, Y + 33, 66, 12, 1, DIM, 1);
 #define ROW(i, n, v, a, k) row(x, y + (i) * 42, w, n, v, a, k)
 #define TOG(i, n, k) toggle(x, y + (i) * 42, w, n, k)
@@ -638,6 +646,10 @@ void settings_mouse(int a, int k) {
         case S_HOSTTEXT: host_action(a, k); return;
         case S_CHECK: settings(k); return;
         case S_SEARCH: pick_editor(&find); break;
+        case S_ADDON:
+        case S_UA_OK:
+        case S_ADDON_RESET:
+        case S_ADDON_FORGET: addon_act(a, k); return;
         case S_DBL: cfg.note_all = k; break;
         case S_LOOK:
         case S_LOOK_OK: look_act(a, k); return;

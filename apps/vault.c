@@ -89,7 +89,7 @@ static void key_field(const char *key) {
     g_free(sum);
 }
 static char *hostpart;
-static const char *origin_of(const char *uri, char buf[512]) {
+const char *origin_of(const char *uri, char buf[512]) {
     if (!uri || !HTTP(uri))
         return NULL;
     GUri *u = g_uri_parse(uri, G_URI_FLAGS_SCHEME_NORMALIZE, NULL);

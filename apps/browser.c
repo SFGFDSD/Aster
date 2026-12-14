@@ -384,8 +384,10 @@ static void menu_web(int id, int app) {
     entry(W_ZOOM, 0, "默认缩放         Ctrl + 0");
     entry(W_FULLSCREEN, 0, "全屏                F11");
     entry(W_MVIDEO, 0, t && t->native_video ? "恢复视频尺寸" : "视频不放大");
-    if (!app)
+    if (!app) {
+        entry(S_CHECK, 10, "网页增强与 UA…");
         entry(S_CHECK, 5, "浏览器设置");
+    }
 }
 void web_context(int id, int a, int k) {
     Tab *t = view_for(id);
@@ -733,6 +735,8 @@ void web_act(int id, int a, int k) {
             }
             if (app >= 0)
                 entry(W_APPDATA, 0, "管理应用数据…");
+            else
+                addon_menu(t);
             break;
         case W_ABOUT:
             ask(id, CANCEL, 0, "来源和权限", "此环境没有启用进程沙箱。勿登录账号或输入敏感信息。", "知道了");
@@ -746,6 +750,7 @@ void web_act(int id, int a, int k) {
                 askfield("应用起始页 · 仅限同源", sites[app].uri);
             pick_editor(NULL);
             break;
+        case W_ADDON: addon_choose(t, k); break;
         case W_CLEARDATA: vault_open(t); break;
         case W_TOG: grant_popup(id); break;
         case W_APPDATA:

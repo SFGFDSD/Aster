@@ -200,6 +200,16 @@ def inspect(img, clean=False, destination=None, vm=None, system=None):
                 ):
                     check(hashlib.sha256(read("/system/fonts/" + label, 9 << 20)).hexdigest() == digest, label)
                 check(b"<family>MiSans</family>" in read("/etc/fonts/fonts.conf"), "MiSans fallback missing")
+                for asset, digest in (
+                    ("darkreader.js", "6bc5cb7bc3dd4014902a73898cfad95e07474755d64abbfe9e7bac02c2f59937"),
+                    ("DarkReader-LICENSE.txt", "f0a5f835174494f8981b2cbb1a34054d4f887a5c865318650d6a17afe1c7850e"),
+                    ("source/COPYING", "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"),
+                    ("ContentRuleList-network", "6083d2e35eb3e2f485b83758f1f196a230ba478310d75d5aa84a5009d395ada7"),
+                    ("ContentRuleList-cosmetic", "ddbbdf9029e6765f39e870b4f380f1cbb059949d5f9c3607f2b265fd09d79319"),
+                ):
+                    check(hashlib.sha256(read("/system/browse/" + asset, 24 << 20)).hexdigest() == digest, asset)
+                for item in ("content_rules.py", "compile_rules.c", "2_optimized.txt.xz", "224.txt.xz"):
+                    check(entry("/system/browse/source/" + item)[1] > 1000, item)
                 for wallpaper in (
                     "Inlet-1x",
                     "Inlet-2x",
