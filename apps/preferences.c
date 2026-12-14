@@ -234,6 +234,11 @@ void init_settings(void) {
     syscall(AS_VOLUME, cfg.volume);
     syscall(AS_POINTER, cfg.speed);
 }
+/* No idle full-screen paint on static selectors. Host notifications,
+ * keyboard, preview, validation and status changes invalidate explicitly. */
+int settings_realtime(void) {
+    return pg == 3 || pg == 4 || pg == 6 || pg == 8 || pg == 9;
+}
 void settings(int n) {
     if (n == 10)
         addon_home();

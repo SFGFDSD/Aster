@@ -580,6 +580,7 @@ void settings_mouse(int a, int k);
 void settings_key(guint sym);
 void paint_settings(Win *);
 void settings(int page);
+int settings_realtime(void);
 void paint_calendar(int, int);
 void paint_quick(int, int);
 int display_start(int, int);

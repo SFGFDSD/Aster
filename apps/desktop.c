@@ -1383,6 +1383,15 @@ static void keyboard(Event *e) {
             web_key(id, sym, code, 0);
         return;
     }
+    /* On an integrated pointer, the last guest coordinate can remain on
+     * the peek strip indefinitely after the host pointer has left. Keyboard
+     * input must reveal the window it targets. Do not un-minimize F12. */
+    if (hoverpeek || peek) {
+        peek = hoverpeek = 0;
+        dirty = 1;
+        if (diagnostics)
+            fprintf(stderr, "[shell] keyboard ended pointer preview\n");
+    }
     web_cancel_context();
     tap.ms = 0;
     /* PS/2 S, independent of Caps Lock. Explicit focus never types into
@@ -1690,7 +1699,7 @@ static gboolean run(gpointer data) {
         localtime_r(&now, &date);
         dirty = 1;
     }
-    if (kind(front()) == STATUS && hw.uptime > redraw) {
+    if (kind(front()) == STATUS && settings_realtime() && hw.uptime > redraw) {
         redraw = hw.uptime + 1500;
         dirty = 1;
     }

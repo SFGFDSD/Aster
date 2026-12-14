@@ -426,6 +426,8 @@ static void status_change(WebKitWebView *v, WebKitLoadEvent ev, Tab *t) {
         g_clear_pointer(&t->badge, cairo_surface_destroy);
         t->allow_once = t->payload_claimed = 0;
         t->nav++;
+        if (diagnostics && !t->priv && browser(t->owner))
+            fprintf(stderr, "[nav] started at=%lu\n", hw.uptime);
         t->progress = 5;
         t->secure = t->error = 0;
     }
@@ -1460,6 +1462,8 @@ int new_tab(int id, const char *text) {
     for (i = 0; i < MAXTABS && tabs[i].seq; i++)
         ;
     if (i == MAXTABS) {
+        if (diagnostics && !windows[id].private)
+            fprintf(stderr, "[slots] refused page at capacity=%d\n", MAXTABS);
         toast("已达到 14 个页面窗口上限");
         return -1;
     }
