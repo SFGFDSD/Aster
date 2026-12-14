@@ -26,6 +26,44 @@ void rect(int x, int y, int w, int h, double r, unsigned c, double a) {
     color(c, a);
     cairo_fill(cr);
 }
+/* The next fill in render_win() completely covers the centre of an
+ * opaque window. Avoid four passes of alpha blending behind that fill.
+ * Only the internal cut-out has hard edges; keep the normal antialiasing
+ * for every visible arc. The guard stays fully inside at all UI scales.
+ * The outer clip contains the largest shadow plus a two-pixel margin.
+ * Never discard the layers visible through a translucent window. */
+void window_shadow(int x, int y, int w, int h, int r, int opacity) {
+    int margin = r + 2;
+    int skip = opacity == 100 && r >= 0 && w > 2 * margin && h > 4;
+    if (skip) {
+        /* A pre-existing antialiased clip may expose some shadow at its
+         * edge even through a fully opaque fill. Require a simple hard
+         * rectangle (the normal desktop surface), otherwise draw it all. */
+        cairo_rectangle_list_t *clip = cairo_copy_clip_rectangle_list(cr);
+        cairo_matrix_t m;
+        cairo_get_matrix(cr, &m);
+        skip = clip->status == CAIRO_STATUS_SUCCESS && clip->num_rectangles == 1 &&
+               m.xx >= 1 && m.yy >= 1 && m.xy == 0 && m.yx == 0;
+        cairo_rectangle_list_destroy(clip);
+    }
+    if (skip) {
+        cairo_save(cr);
+        cairo_antialias_t aa = cairo_get_antialias(cr);
+        cairo_fill_rule_t rule = cairo_get_fill_rule(cr);
+        cairo_set_antialias(cr, CAIRO_ANTIALIAS_NONE);
+        cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+        cairo_new_path(cr);
+        cairo_rectangle(cr, x - 14, y - 9, w + 28, h + 28);
+        cairo_rectangle(cr, x + margin, y + 2, w - 2 * margin, h - 4);
+        cairo_clip(cr);
+        cairo_set_antialias(cr, aa);
+        cairo_set_fill_rule(cr, rule);
+    }
+    for (int j = 12; j >= 2; j -= 3)
+        rect(x - j, y - j + 5, w + 2 * j, h + 2 * j, r + j, 0, .062);
+    if (skip)
+        cairo_restore(cr);
+}
 void border(int x, int y, int w, int h, double r, unsigned c, double a) {
     path(x, y, w, h, r);
     color(c, a);

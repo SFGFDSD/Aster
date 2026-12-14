@@ -599,8 +599,7 @@ static void render_win(int id, int above) {
     int x = w->x, y = w->y, b = x + w->w, h = w->h, W = w->w;
     int r = w->full ? 0 : ROUND;
     if (!w->full && !cfg.reduce)
-        for (int j = 12; j >= 2; j -= 3)
-            rect(x - j, y - j + 5, W + 2 * j, h + 2 * j, r + j, 0, .062);
+        window_shadow(x, y, W, h, r, cfg.opacity);
     cairo_save(cr);
     path(x, y, W, h, r);
     cairo_clip(cr);

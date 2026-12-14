@@ -514,6 +514,7 @@ enum {
 void color(unsigned, double);
 void path(int x, int y, int w, int h, double radius);
 void rect(int x, int y, int w, int h, double r, unsigned c, double opacity);
+void window_shadow(int x, int y, int w, int h, int r, int opacity);
 void border(int x, int y, int w, int h, double r, unsigned c, double opacity);
 void dot(double x, double y, double r, unsigned c, double a);
 void ring(double, double, double, double, unsigned, double);
