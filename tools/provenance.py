@@ -38,8 +38,12 @@ def inventory(disk):
     files = {r["path"] for r in read(R / "docs/CONTENTS.tsv") if r["type"] == "file"}
     manifest = read(T / "files.tsv")
     table = read(T / "packages.tsv")
-    providers = {r["component"] for r in table}
-    check(len(providers) == len(table), "ambiguous component")
+    # Additional assets are not Debian source packages. Track them against
+    # the same catalogue, without suggesting that apt can supply their source.
+    embedded = read(T / "embedded.tsv")
+    providers = {r["component"] for r in [*table, *embedded]}
+    check(len(providers) == len(table) + len(embedded), "ambiguous component")
+    check(all(r["url"].startswith("https://") and r["terms"] for r in embedded), "embedded index")
     check(
         len(files) == len(manifest) and files == {i["guest_path"] for i in manifest},
         "unmapped fixed files",
@@ -68,8 +72,7 @@ def inventory(disk):
     for t in table:
         k = t["source"], t["source_version"]
         check(
-            t["source_url"].startswith("https://")
-            and (not k in sources or t["source_url"] == sources[k]),
+            t["source_url"].startswith("https://") and (not k in sources or t["source_url"] == sources[k]),
             "check source index",
         )
         sources[k] = t["source_url"]
@@ -80,7 +83,7 @@ def inventory(disk):
         len(providers),
         "components,",
         len(sources),
-        "distinct indexed sources + bundled lwIP",
+        "Debian/Mesa sources plus embedded assets and bundled lwIP",
     )
     return sources
 

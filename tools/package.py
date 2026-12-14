@@ -18,9 +18,8 @@ R = Path(__file__).resolve().parents[1]
 NAME = "Aster-0.12.0-dev.1-"
 BASE_TIME = 1797033600
 DOCS = (
-    "START.txt GUIDE.md TRANSFER.md PRISM.md FOLD.md CHANGES.md SITES.md IMAGE.sha256 "
-    "SYSTEM.id TESTS.md COMPAT.md VBOX.md RESULTS.md DELIVERY.md BUILD.md BASELINE.md "
-    "BASE08.id NAVIGATION.tsv MEASUREMENTS.tsv POINTER.tsv GLYPHS.tsv"
+    "START.txt DEV12.md IMAGE.sha256 SYSTEM.id PRISM.md BUILD.md BASE08.id TRANSFER.md GUIDE.md "
+    "NAVIGATION.tsv GLYPHS.tsv RESULTS.md"
 )
 HELPERS = "verify.py prism.py catalog.py"
 
@@ -78,6 +77,7 @@ def vm(folder, tmp, out):
     for n in (
         "lwIP-COPYING.txt",
         "packages.tsv",
+        "embedded.tsv",
         "files.tsv",
         "archive.tsv",
         "indexes.tsv",
@@ -85,7 +85,8 @@ def vm(folder, tmp, out):
     ):
         copy(R / "third-party" / n, root / "third-party" / n)
     notice = root / "ThirdParty.txt"
-    notice.write_bytes(lzma.decompress((R / "third-party/NOTICES.txt.xz").read_bytes()))
+    notice.write_bytes(lzma.decompress((R / "third-party/NOTICES.txt.xz").read_bytes())
+                       + (R / "third-party/IN-IMAGE.txt").read_bytes())
     with (root / "CONTENTS.tsv").open(encoding="utf8") as f:
         catalog = {r["path"]: r["sha256"] for r in csv.DictReader(f, delimiter="\t")}
     check(filehash(notice) == catalog["/system/ThirdParty.txt"], "wrong distribution notices")
@@ -187,6 +188,7 @@ def source_archive(inputs, indexes, tmp, out):
         "indexes.tsv",
         "files.tsv",
         "packages.tsv",
+        "embedded.tsv",
         "lwIP-COPYING.txt",
         "lwip_2.2.1+dfsg1.orig.tar.xz",
         "NOTICES.txt.xz",
@@ -235,6 +237,7 @@ def distribution_sources(inputs, out):
     extra = (
         "archive.tsv",
         "packages.tsv",
+        "embedded.tsv",
         "files.tsv",
         "lwIP-COPYING.txt",
         "lwip_2.2.1+dfsg1.orig.tar.xz",
