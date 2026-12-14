@@ -143,6 +143,23 @@ def execute(vm, transfer, d, ram, pace):
     exercise(a, j, ram, pace, kit)
     cmd("check_exchange.py", "verify", j / "sent")
     cmd("check_exchange.py", "verify", j / "sent", "--compare", j / "input/manifest.json", rc=3)
+
+    # Also run the actual new-install export/verify pair with the broader
+    # scope. A valid manifest must not require metadata from an older release.
+    whole = j / "whole"
+    cmd("transfer.py", "export", j / "reset/test.vdi", whole, "--system", sid, "--all")
+    cmd("check_exchange.py", "verify", whole)
+    m = read(whole / "manifest.json")
+    require(
+        m["input_sha256"] == sha(j / "reset/test.vdi")
+        and m["system_sha256"] == sid.read_text().strip()
+        and m["source_intact"] is True
+        and m["recovered"] is False
+        and len(m["entries"]) > 14
+        and (whole / "Personal.zip").is_file(),
+        "whole-volume verification did not use the stopped test disk",
+    )
+    print("PASS whole-volume export and verifier on the reset test copy")
     print("PASS lamps: all 14 import and return members independently matched")
     echo(img, d / "echo", ram, pace)
     echo_frames(d / "echo")

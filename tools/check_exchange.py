@@ -75,6 +75,20 @@ def verify(folder):
         )
     m = read_json(folder / "manifest.json")
     check(m.get("format") == "aster-transfer-2" and m.get("operation") == "export", "wrong format")
+    # Current exports report integrity for the source, not the old migration
+    # flag. Validate the status before reading any payload or printing success.
+    check(
+        m.get("source_intact") is True
+        and type(m.get("recovered")) is bool
+        and type(m.get("generation")) is int
+        and 0 <= m["generation"] < 2**32,
+        "invalid export status",
+    )
+    for key in ("system_sha256", "input_sha256"):
+        check(
+            isinstance(m.get(key), str) and re.fullmatch(r"[a-f0-9]{64}", m[key]),
+            "invalid digest: " + key,
+        )
     data = m["entries"]
     check(isinstance(data, list) and 0 < len(data) <= 4096, "entry count")
     prefix = "Outbox/" if archive == "Outbox.zip" else ""
@@ -145,8 +159,8 @@ def verify(folder):
         m["generation"],
         "recovered",
         m["recovered"],
-        "legacy",
-        m["legacy"],
+        "source_intact",
+        m["source_intact"],
     )
     print("File digests, CRC, ZIP metadata and manifest agree; no data extracted. Not a signature.")
     return out
