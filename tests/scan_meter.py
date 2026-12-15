@@ -55,7 +55,7 @@ def describe(rows):
     )
 
 
-def analyze(d, number):
+def analyze(d, number, *, include_readings=False):
     raw = json.loads((d / f"wave-{number}.json").read_text())
     check(
         raw["box"] == [152, 138, 992, 598] and not raw["errors"],
@@ -139,7 +139,7 @@ def analyze(d, number):
         )
         and stable["agreement"] >= 0.999
     )
-    return dict(
+    result = dict(
         id=number,
         observed_sizes=modes,
         expected_sizes=expected,
@@ -153,6 +153,11 @@ def analyze(d, number):
         events_s=raw["seen"],
         passed=ok,
     )
+    if include_readings:
+        # Only an opt-in offline caller needs the intervals. Keep the default
+        # CLI's machine-readable summary compatible with existing runs.
+        result["readings"] = {"window": view, "source": device}
+    return result
 
 
 def main():
