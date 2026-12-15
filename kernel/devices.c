@@ -17,10 +17,25 @@ u32 pci_find(u16 v, u16 dev) {
 static void enable(u32 b) {
     pci_set(b, 4, (pci_get(b, 4) & 65535) | 7);
 }
+/* Waits are bounded by the TSC clock, not by a fixed spin count. An
+ * emulated or busy host can need far longer than a fixed number of port
+ * reads to finish an ordinary request. A wait that gave up used to
+ * disable bus-master DMA for the rest of the session, so the slower PIO
+ * path then timed out too and a system read panicked into a dead halt.
+ * Never re-enable interrupts here: a disk wait runs inside the single,
+ * non-preemptible kernel and another task starting its own ATA command
+ * would clobber the registers and the PRDT mid-transfer. */
+#define ATA_WAIT (5 * NS) /* now() is in nanoseconds */
+static int ata_spin(u64 deadline) {
+    if (now() >= deadline)
+        return 0;
+    spin();
+    return 1;
+}
 static int wait_ata(int ready) {
-
     u8 s = 0;
-    for (int i = 0; i < 2000000; i++) {
+    u64 deadline = now() + ATA_WAIT;
+    for (;;) {
         s = inb(0x1f7);
         if (!(s & 0x80)) {
             if (s & 0x21)
@@ -28,12 +43,71 @@ static int wait_ata(int ready) {
             if (!ready || (s & 8))
                 return 0;
         }
-        spin();
+        if (!ata_spin(deadline))
+            return -ETIMEDOUT;
     }
-    return -ETIMEDOUT;
 }
 static u16 bm;
 static u32 prdt[2] AL(32);
+static void ata_reset(void) {
+    outb(0x3f6, 6);
+    delay(10);
+    outb(0x3f6, 2);
+    delay(2000);
+}
+static void ide_cmd(u32 sector, u32 count) {
+    outb(0x1f6, 0xe0 | (sector >> 24));
+    inb(0x3f6);
+    inb(0x3f6);
+    inb(0x3f6);
+    inb(0x3f6);
+    outb(0x1f2, count);
+    outb(0x1f3, sector);
+    outb(0x1f4, sector >> 8);
+    outb(0x1f5, sector >> 16);
+}
+static int dma_io(u32 sector, u32 count, u32 pa) {
+    outb(bm, 8);
+    outb(bm + 2, 6);
+    prdt[0] = pa;
+    prdt[1] = 0x80000000 | ((count * 512) & 65535);
+    barrier();
+    outl(bm + 4, phys(prdt));
+    ide_cmd(sector, count);
+    outb(0x1f7, 0xc8);
+    outb(bm, 9);
+    u8 st = 1;
+    u64 deadline = now() + ATA_WAIT;
+    for (;;) {
+        st = inb(bm + 2);
+        if ((st & 6) || !(st & 1))
+            break;
+        if (!ata_spin(deadline))
+            break;
+    }
+    outb(bm, 8);
+    outb(bm + 2, 6);
+    if ((st & 1) && !(st & 6))
+        return -ETIMEDOUT;
+    if (wait_ata(0))
+        return -EIO;
+    barrier();
+    return !(st & 3) ? 0 : -EIO;
+}
+static int pio_io(u32 sector, u32 count, void *data, int writing) {
+    ide_cmd(sector, count);
+    outb(0x1f7, writing ? 0x30 : 0x20);
+    while (count--) {
+        if (wait_ata(1))
+            return -EIO;
+        u32 words = 256;
+        if (writing)
+            asm volatile("rep outsw" : "+S"(data), "+c"(words) : "d"((u16)0x1f0) : "memory");
+        else
+            asm volatile("rep insw" : "+D"(data), "+c"(words) : "d"((u16)0x1f0) : "memory");
+    }
+    return wait_ata(0);
+}
 static void ide_init(void) {
     u32 dev = pci_find(0x8086, 0x7010);
     if (!dev)
@@ -53,65 +127,40 @@ int block_io(u32 sector, u32 count, void *data, int writing) {
         return -EINVAL;
     u32 pa = phys(data);
     int dma = bm && !writing && count <= 128 && !(pa & 4095) && ((pa & 65535) + count * 512 <= 65536);
-    if (wait_ata(0))
-        return -EIO;
-    outb(0x1f6, 0xe0 | (sector >> 24));
-    inb(0x3f6);
-    inb(0x3f6);
-    inb(0x3f6);
-    inb(0x3f6);
-    if (dma) {
-        outb(bm, 8);
-        outb(bm + 2, 6);
-        prdt[0] = pa;
-        prdt[1] = 0x80000000 | ((count * 512) & 65535);
-        barrier();
-        outl(bm + 4, phys(prdt));
-    }
-    outb(0x1f2, count);
-    outb(0x1f3, sector);
-    outb(0x1f4, sector >> 8);
-    outb(0x1f5, sector >> 16);
-    if (dma) {
-        outb(0x1f7, 0xc8);
-        outb(bm, 9);
-        u8 st = 1;
-        for (int i = 0; i < 1000000; i++) {
-            st = inb(bm + 2);
-            if ((st & 6) || !(st & 1))
-                break;
-            spin();
-        }
-        outb(bm, 8);
-        outb(bm + 2, 6);
+    for (int attempt = 0; attempt < 3; attempt++) {
+        if (attempt)
+            ata_reset();
         if (wait_ata(0))
-            return -EIO;
-        barrier();
-        if (!(st & 3))
+            continue;
+        if (dma) {
+            int e = dma_io(sector, count, pa);
+            if (!e)
+                return 0;
+            /* One slow or cancelled transfer is not a broken controller.
+             * Reset the channel, complete this request in PIO, and keep
+             * bus-master DMA available for the next one. */
+            if (!attempt)
+                logk("IDE DMA %s, retrying\n", e == -ETIMEDOUT ? "timeout" : "error");
+            ata_reset();
+            if (wait_ata(0))
+                continue;
+        }
+        if (!pio_io(sector, count, data, writing))
             return 0;
-        bm = 0;
-        logk("IDE fallback to PIO (%x)\n", st);
-        return block_io(sector, count, data, 0);
     }
-    outb(0x1f7, writing ? 0x30 : 0x20);
-    while (count--) {
-        if (wait_ata(1))
-            return -EIO;
-        u32 words = 256;
-        if (writing)
-            asm volatile("rep outsw" : "+S"(data), "+c"(words) : "d"((u16)0x1f0) : "memory");
-        else
-            asm volatile("rep insw" : "+D"(data), "+c"(words) : "d"((u16)0x1f0) : "memory");
-    }
-    if (wait_ata(0))
-        return -EIO;
-    return 0;
+    return -EIO;
 }
 int flush_ide(void) {
-    if (wait_ata(0))
-        return -EIO;
-    outb(0x1f7, 0xe7);
-    return wait_ata(0);
+    for (int attempt = 0; attempt < 2; attempt++) {
+        if (attempt)
+            ata_reset();
+        if (wait_ata(0))
+            continue;
+        outb(0x1f7, 0xe7);
+        if (!wait_ata(0))
+            return 0;
+    }
+    return -EIO;
 }
 void disk_io(u32 sector, u32 count, void *data, int writing) {
     if (block_io(sector, count, data, writing) || (writing && flush_ide()))
