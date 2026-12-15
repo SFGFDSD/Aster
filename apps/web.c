@@ -872,11 +872,11 @@ static void create(Tab *t) {
     g_object_unref(manager);
     WebKitWebView *v = t->view;
     WebKitSettings *s = webkit_web_view_get_settings(v);
-    /* Enable the engine's own secure-context request and estimate. Never
-     * synthesize a permission result in JavaScript. A denial is meaningful.
-     * Only the regular profile uses this store. In particular, do not turn
-     * on an experimental file backend and redirect old IDB workflows. */
-    if (t != &board && browser(t->owner) && !t->priv) {
+    /* Expose the engine's native storage API to normal browsers and saved
+     * web apps. Do not synthesize permission results: WebKit may deny the
+     * request, especially when the app's general store is temporary.
+     * Private windows retain their previous behaviour. */
+    if (t != &board && !t->priv && (browser(t->owner) || windows[t->owner].app >= 0)) {
         WebKitFeatureList *features = webkit_settings_get_experimental_features();
         const char *ids[] = {"StorageAPI", "StorageAPIEstimate"};
         for (int i = 0; i < COUNT(ids); i++) {

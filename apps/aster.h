@@ -61,11 +61,13 @@
 #define TINT theme.tint
 #define DANGER theme.danger
 #define ROUND cfg.round
-#define SIDE_RAIL (cfg.rail == 2 || cfg.rail == 5)
-#define HOME_X (cfg.rail == 2 ? 64 : cfg.rail == 5 ? CLAMP(MW() - 670, 96, 176) : 0)
+#define RIGHT_RAIL (cfg.rail == 6 || cfg.rail == 7)
+#define SIDE_RAIL (cfg.rail == 2 || cfg.rail == 5 || RIGHT_RAIL)
+#define RAIL_WIDTH (cfg.rail == 2 || cfg.rail == 6 ? 64 : SIDE_RAIL ? CLAMP(MW() - 670, 96, 176) : 0)
+#define HOME_X (SIDE_RAIL && !RIGHT_RAIL ? RAIL_WIDTH : 0)
 #define HOME_Y (cfg.rail == 0 ? 36 : cfg.rail == 3 ? BAR : 0)
 #define AVH (MH() - HOME_Y - (SIDE_RAIL || cfg.rail == 3 ? 0 : cfg.rail == 1 ? BAR : 74))
-#define AVW (MW() - HOME_X)
+#define AVW (MW() - RAIL_WIDTH)
 #define CLIP(X, Y, W, H)                                                                                     \
     do {                                                                                                     \
         cairo_save(cr);                                                                                      \
@@ -129,7 +131,7 @@ typedef struct {
     int fixedpack;
     char custom[512], home[512];
 } Config;
-_Static_assert(sizeof(Config) == 1272 && offsetof(Config, share_text) == 76, "0.12.0-dev.1 fresh profile");
+_Static_assert(sizeof(Config) == 1272 && offsetof(Config, share_text) == 76, "0.12.0 fresh profile");
 typedef struct {
     int enabled, id, place, glyph;
     Box saved;

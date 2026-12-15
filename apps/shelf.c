@@ -162,37 +162,37 @@ void paint_rail(int hoverpeek) {
     Shortcut v[NWINDOW + APPCAP + 6];
     int n = pinset(v);
     layer = -1;
-    int w = MW(), h = MH(), k = cfg.rail, g = cfg.tight, wide = k == 5;
+    int w = MW(), h = MH(), k = cfg.rail, g = cfg.tight, wide = k == 5 || k == 7;
     if (SIDE_RAIL) {
-        int r = HOME_X;
-        glass(0, 0, r, h, 0);
-        rect(r - 1, 0, 1, h, 0, LINE, 1);
-        star((r - 46) / 2, 7, 46, 45, 31);
-        rect(12, 58, r - 24, 1, 0, LINE, 1);
+        int r = RAIL_WIDTH, origin = RIGHT_RAIL ? w - r : 0;
+        glass(origin, 0, r, h, 0);
+        rect(origin + (RIGHT_RAIL ? 0 : r - 1), 0, 1, h, 0, LINE, 1);
+        star(origin + (r - 46) / 2, 7, 46, 45, 31);
+        rect(origin + 12, 58, r - 24, 1, 0, LINE, 1);
         if (wide)
-            label("常用与运行中", 13, 79, r - 21, 12, 0, DIM, -1);
+            label("常用与运行中", origin + 13, 79, r - 21, 12, 0, DIM, -1);
         int start = wide ? 99 : 71;
-        strip(v, n, 7, start, r - 14, h - start - 158, 1, wide ? (g ? 49 : 61) : (g ? 46 : 58), g ? 29 : 36,
+        strip(v, n, origin + 7, start, r - 14, h - start - 158, 1, wide ? (g ? 49 : 61) : (g ? 46 : 58), g ? 29 : 36,
               wide && cfg.labels);
-        rect(10, h - 149, r - 20, 1, 0, LINE, 1);
-        int a = (r - 38) / 2;
+        rect(origin + 10, h - 149, r - 20, 1, 0, LINE, 1);
+        int a = origin + (r - 38) / 2;
         if (wide) {
-            tool(SWITCHER, 0, 8, 9, h - 132, 36, 0);
+            tool(SWITCHER, 0, 8, origin + 9, h - 132, 36, 0);
             tool(DESKSHOW, 0, 2, a, h - 132, 36, 0);
-            tool(LAUNCH, STATUS, 24, r - 45, h - 132, 36, 0);
-            button(FAST, 0, hw.ip ? "网络与声音" : "离线与声音", 9, h - 86, r - 18, 31, 0);
+            tool(LAUNCH, STATUS, 24, origin + r - 45, h - 132, 36, 0);
+            button(FAST, 0, hw.ip ? "网络与声音" : "离线与声音", origin + 9, h - 86, r - 18, 31, 0);
             char text[48];
             display_clock(text, sizeof text);
-            label(text, 3, h - 28, r - 6, 14, 1, INK, 0);
-            add_hit(CALENDAR, 0, 0, h - 50, r, 49);
+            label(text, origin + 3, h - 28, r - 6, 14, 1, INK, 0);
+            add_hit(CALENDAR, 0, origin, h - 50, r, 49);
         } else {
             tool(SWITCHER, 0, 8, a, h - 146, 38, 0);
             tool(DESKSHOW, 0, 2, a, h - 108, 38, 0);
             tool(FAST, 0, hw.volume ? 12 : 13, a, h - 70, 38, 0);
             char tm[24];
             FMT(tm, "%02d:%02d", date.tm_hour, date.tm_min);
-            label(tm, 1, h - 17, r - 2, 12, 1, INK, 0);
-            add_hit(CALENDAR, 0, 0, h - 33, r, 33);
+            label(tm, origin + 1, h - 17, r - 2, 12, 1, INK, 0);
+            add_hit(CALENDAR, 0, origin, h - 33, r, 33);
         }
     } else if (k == 0) {
         glass(0, 0, w, 36, 0);

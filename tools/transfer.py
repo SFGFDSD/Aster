@@ -49,9 +49,9 @@ def current_release(d):
     tag,n,base=struct.unpack_from('<8sII',d.at(INDEX))
     check(tag == b'ASTERFS3' and 0<n<=3968 and INDEX+n<base,'invalid system area')
     found=[(at,size) for name,at,size,mode,_,_ in records(d.at(INDEX+1,n)) if name == b'/system/Release']
-    check(len(found)==1,'expected a fresh 0.12.0-dev.1 installation')
+    check(len(found)==1,'expected a fresh 0.12.0 installation')
     at,size=found[0]
-    check(INDEX+n<at<base and size==len(b'0.12.0-dev.1\n') and d.at(at)[:size]==b'0.12.0-dev.1\n','not an Aster 0.12.0-dev.1 disk')
+    check(INDEX+n<at<base and size==len(b'0.12.0\n') and d.at(at)[:size]==b'0.12.0\n','not an Aster 0.12.0 disk')
 
 
 def filehash(path):
@@ -438,7 +438,7 @@ def make_vm(args):
             )
             return
         partial = out / "new.vdi.part"
-        img = out / "Aster-0.12.0-dev.1.vdi"
+        img = out / "Aster-0.12.0.vdi"
         vm = img.with_suffix(".vbox")
         with target.open("rb") as f, partial.open("xb") as g:
             shutil.copyfileobj(f, g, 1 << 20)
@@ -552,7 +552,7 @@ def main():
             p.add_argument(
                 "--source-system", type=Path, help="trusted fixed sectors digest of the original"
             )
-            p.add_argument("clean", type=Path, help="unbooted 0.12.0-dev.1 VDI")
+            p.add_argument("clean", type=Path, help="unbooted 0.12.0 VDI")
         p.add_argument("out", type=Path, help="NEW output directory; never an existing directory")
         if name == "import":
             p.add_argument("items", nargs="+", type=Path, help="copy to Inbox")
@@ -562,7 +562,7 @@ def main():
             p.add_argument(
                 "--plan", action="store_true", help="only write a preflight manifest, no VM"
             )
-        p.add_argument("--system", type=Path, help="trusted 0.12.0-dev.1 SYSTEM.id")
+        p.add_argument("--system", type=Path, help="trusted 0.12.0 SYSTEM.id")
         if name == "export":
             p.add_argument("--all", action="store_true", help="include hidden and private records")
     a = api.parse_args()

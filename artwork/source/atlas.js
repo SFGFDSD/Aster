@@ -119,9 +119,9 @@ const high=['E8DAFF','63DCFF','FFE390','FFE499','CAB5FF','EEF4FF','FFC6A8','FF97
 const low=['4D31B7','1537BE','EB8122','DB641A','453AC0','32456A','DF556E','BD0F3B','C7492C','BC1846','1652CA','4232AB'].map(h=>'#'+h);
 const accents=['D0BCFF','6CCBFF','FFD46E','FFC976','B6B0FF','C5D9FF','FFC29B','FF839D','FFAB76','FF9ABD','73C7FF','C19DFC'].map(h=>'#'+h);
 function iconDraw(id,n=38,sty=D.icons){
- const a=apps[id].art;
+ const isBili=id===12, a=isBili?7:apps[id].art;
  if(sty===11&&a<=7)return firstIcon(a,n,true);
- if(sty===1&&a>=1&&a<=7)return firstIcon(a,n);
+ if(sty===1&&a>=1&&a<=7&&!isBili)return firstIcon(a,n);
  const t='i'+(serial++)+'_';let defs='';
  const src=k=>`url(#${t+k})`;
  const grad=(k,cs,diagonal=false)=>{defs+=`<linearGradient id="${t+k}" x1="0" x2="${diagonal?1:0}" y1="0" y2="1">`+cs.map((s,i)=>`<stop offset="${i/(cs.length-1)}" stop-color="${s}"/>`).join('')+'</linearGradient>';return src(k)};
@@ -132,7 +132,7 @@ function iconDraw(id,n=38,sty=D.icons){
  const line=(v,c,w=2.4,more='')=>path(v,'none',`stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${more}`);
  const marker=(x,y,s,color='#fff')=>`<path transform="translate(${x} ${y}) scale(${s})" fill="${color}" d="M0-10C1.8-2.6 2.8-1.4 10 0 2.6 1.6 1.6 2.7 0 10-1.6 2.5-2.7 1.7-10 0-2.6-1.7-1.6-2.7 0-10Z"/>`;
  const frame=(r,b)=>rr(2,3.5,44,43,r,low[a])+rr(2,1.7,44,43,r,b,'stroke="#ffffff50" stroke-width=".9"');
- const glyph=(c,w=3.2,z=.86)=>`<g transform="translate(${24-24*z} ${24-24*z}) scale(${z})">`+line(strokes[a],c,w)+'</g>';
+ const glyph=(c,w=3.2,z=.86)=>`<g transform="translate(${24-24*z} ${24-24*z}) scale(${z})">`+line(isBili?'M15 8l5 5m13-5-5 5M11 14h26q4 0 4 4v14q0 4-4 4H11q-4 0-4-4V18q0-4 4-4Zm6 9v4m14-4v4':strokes[a],c,w)+'</g>';
  let o='';const compact=n<27;
  if(sty===0||sty===1){
   // Silhouettes and depth are made with fills (no CSS filters needed for the artwork).
@@ -146,7 +146,8 @@ function iconDraw(id,n=38,sty=D.icons){
   if(a===4){o=frame(12,grad('iris',['#D3C5FF','#9D79FF','#6B42E5']))+rr(9,9,30,29,5,'#4733b7')+rr(9,8,30,29,5,grad('cab',['#fff','#e7e6ff']));o+=line('M14 14h19','#9183D5',2)+rr(13,19,5,11,2.3,'#8D82FC')+rr(21.5,19,5,15,2.3,'#7961D6')+rr(30,19,5,7,2.3,'#FF9A67');}
   if(a===5){o=frame(13,edge)+dot(24,23.5,17.5,'#3b4d68')+dot(24,22.8,15.8,'#192943');o+=`<circle cx="24" cy="23" r="13.1" fill="none" stroke="${rim}" stroke-width="5.2" stroke-dasharray="4.1 4.13"/>`+dot(24,23,11.7,edge)+dot(24,23,8.5,'#46587c')+dot(24,23,5.8,grad('bolt',['#7584a4','#e6f4ff']),'stroke="#a5bddc" stroke-width="1"');}
   if(a===6){o=frame(13,grad('sky',['#FFE99F','#FE916A','#AF569D']))+dot(28.5,16,7,'#FFF8D0')+path('M3 30 14 18l13 13 8-8 10 9q-2 11-12 12H16Q5 44 3 30Z','#F5CBC9')+path('M3 33 15 24l10 11 10-7 10 5q-2 11-12 11H16Q6 44 3 33Z','#9057A7')+path('M5 39Q14 32 20 37T43 36Q38 45 32 45H15Q7 44 5 39Z','#57488D');}
-  if(a===7)o=frame(13,grad('red',['#FF9B80','#FF454E','#D91744']))+rr(7,11,34,25,7,'#ae0b34')+rr(7,10,34,24,7,grad('coral',['#fff8ea','#ffebef']))+path('M20 15.7v12.6a.65.65 0 001 .55L31 22.6a.7.7 0 000-1.2L21 15a.65.65 0 00-1 .7Z','#F33047');
+  if(a===7&&!isBili)o=frame(13,grad('red',['#FF9B80','#FF454E','#D91744']))+rr(7,11,34,25,7,'#ae0b34')+rr(7,10,34,24,7,grad('coral',['#fff8ea','#ffebef']))+path('M20 15.7v12.6a.65.65 0 001 .55L31 22.6a.7.7 0 000-1.2L21 15a.65.65 0 00-1 .7Z','#F33047');
+  if(isBili)o=frame(13,grad('bili',['#FFB8D3','#F96C9F','#D63876']))+line('M14 8l6 6M34 8l-6 6','#FFF',2.5)+rr(7,14,34,25,7,'#FFF')+rr(11,18,26,17,4,'#ED6096')+line('M18 24v4m12-4v4','#FFF',2.6);
   if(a===8){o=frame(13,grad('orange',['#FFBE7D','#FF7E55','#C94231']))+path('M6 14q8-1 18 4 10-5 18-4v23q-9-2-18 2-9-4-18-2Z','#9d392e')+path('M6 12q9-1 18 4 9-5 18-4v22q-9-2-18 3-9-5-18-3Z','#FFE0BB')+path('M9 8q10 0 15 7v21q-6-6-15-6Z',grad('page',['#fffef0','#FFEDD3'],true))+path('M39 8q-10 0-15 7v21q6-6 15-6Z',grad('book',['#ffdfac','#FFFBEC','#fff'],true))+path('M31 10.4V23l2.5-3 2.5 1V8.8Z','#FF7953');}
   if(a===9)o=frame(11,grad('ivory',['#FFF','#f1f2ff']))+path('M2 16V13Q2 2 13 2h22q11 0 11 11v3Z','#F45968')+rr(12,1,3,8,1.5,'#e3eafa')+rr(33,1,3,8,1.5,'#e3eafa')+line('M10.5 24l5-3v17M24 25q.3-5 5.5-5c4.7 0 6.4 4 5 7.3-1.4 2.9-10 6.6-10 10.7H36','#263450',3.6);
   if(a===10)o=frame(13,grad('a',['#83DBFD','#6A80FF','#8C54D7']))+dot(16,15,8,'#FFB9CD')+dot(31,29,9,'#CDB9FF')+path('M7 40 14 22 35 8l6 6-14 20Z','#ffefcf')+path('M7 40 14 23l13 11Z','#FFB057')+line('m8 39 11-10','#4F3F91',2.4)+dot(19,29,3.1,'#4F3F91');
@@ -155,10 +156,10 @@ function iconDraw(id,n=38,sty=D.icons){
  }else if(sty===2){o=rr(3,3,42,42,9,grad('grey',['#F9FAFF','#DEE1E7','#A8ABB7']))+rr(5,5,38,38,7,'none','stroke="#ffffff77" stroke-width=".8"')+glyph('#25262D',3.1,.91);}
  else if(sty===3){o=rr(2,3,44,43,14,'#B3C6EB')+rr(2,2,44,42,14,grad('ceramic',['#FAFCFF','#FFFFFF','#EBEFFB']),'stroke="#A6B4D1" stroke-width=".85"')+dot(27,26,13.9,high[a],'opacity=".51"')+glyph(silver[a],3.3,.87);}
  else if(sty===4){o=dot(24,24,22.5,base,'stroke="#ede6ff77" stroke-width="1"')+dot(24,24,18.7,grad('orb',[inks[a],low[a],inks[a]]),'stroke="#ffffff60" stroke-width=".7"')+glyph('#fff',3.15,.8)+dot(11.5,10.5,2.1,'#FFFCED');}
- else if(sty===5){const v=['M24 3Q27 21 46 24 26 27 24 45 21 27 3 24 21 21 24 3Z','M45 24a21 21 0 11-42 0 21 21 0 1142 0','M3 12q0-5 5-5h12l6 4h14q5 0 5 5v22q0 3-4 3H6q-3 0-3-4Z','M6 3h28l8 8v34H6Z','M5 3h38v42H5Z','M17 3h14l3 5 5-1 6 10-3 7 3 7-6 10-5-1-3 5H17l-3-5-5 1-6-10 3-7-3-7L9 7l5 1Z','M3 5h42v35H3Z','M5 4 45 23 5 44Z','M3 5Q14 3 24 11Q34 3 45 5v34Q34 37 24 45Q14 37 3 39Z','M5 4h38v40H5Z','M3 44 8 26 32 2 46 16 22 40Z','M24 3 46 24 24 45 2 24Z'][a];o=`<g transform="rotate(${a%2?-6:5} 24 24)">`+path(v,low[a],'transform="translate(1 1.6)"')+path(v,grad('cut',[high[a],inks[a]]))+([0,7].includes(a)?path(v,'#FFE7BA','transform="translate(8 8) scale(.62)"'):glyph('#48293A',3,.81))+'</g>';}
+ else if(sty===5){const v=isBili?'M5 12Q5 8 10 8h28q5 0 5 4v25q0 5-5 5H10q-5 0-5-5Z':['M24 3Q27 21 46 24 26 27 24 45 21 27 3 24 21 21 24 3Z','M45 24a21 21 0 11-42 0 21 21 0 1142 0','M3 12q0-5 5-5h12l6 4h14q5 0 5 5v22q0 3-4 3H6q-3 0-3-4Z','M6 3h28l8 8v34H6Z','M5 3h38v42H5Z','M17 3h14l3 5 5-1 6 10-3 7 3 7-6 10-5-1-3 5H17l-3-5-5 1-6-10 3-7-3-7L9 7l5 1Z','M3 5h42v35H3Z','M5 4 45 23 5 44Z','M3 5Q14 3 24 11Q34 3 45 5v34Q34 37 24 45Q14 37 3 39Z','M5 4h38v40H5Z','M3 44 8 26 32 2 46 16 22 40Z','M24 3 46 24 24 45 2 24Z'][a];o=`<g transform="rotate(${a%2?-6:5} 24 24)">`+path(v,low[a],'transform="translate(1 1.6)"')+path(v,grad('cut',[high[a],inks[a]]))+(!isBili&&[0,7].includes(a)?path(v,'#FFE7BA','transform="translate(8 8) scale(.62)"'):glyph('#48293A',3,.81))+'</g>';}
  else if(sty===6){let c=D.light?silver[a]:accents[a];o=dot(19,27,16,c,'opacity=".16"')+glyph(c,3.1,1.02)+dot(37,9,3.6,c);}
  else if(sty===7){o=path('M3 4h33l9 9v31H3Z','#143469','stroke="#6898da" stroke-width="1.4"')+line('M13 5v38M24 5v38M35 5v38M4 13h39M4 24h39M4 35h39','#245092',.8)+glyph(a===2||a===9?'#FFE09E':'#AEDEFF',2.8,.85)+line('M4 12V5h7m33 31v7h-7','#FFF',1.8);}
- else if(sty===8){o=pixelIcon(a);}
+ else if(sty===8){o=isBili?`<g shape-rendering="crispEdges" transform="scale(3)"><path fill="#20223A" d="M3 1h2v2h1v1h4V3h1V1h2v3h1v1h1v8h-1v1H2v-1H1V5h1V4h1Z"/><path fill="#F83B8D" d="M3 5h10v7H3Z"/><path fill="#FFF7EB" d="M5 7h2v3H5Zm4 0h2v3H9Z"/></g>`:pixelIcon(a);}
  else if(sty===9){const b=['#FFCD35','#82BFFF','#FFAD34','#FFDF59','#A8A0FC','#FDFCF5','#FFA4BE','#FF6B4E','#FFB34E','#FFE790','#8CC7EF','#F89BB8'][a],c='#252035';const baseShape=a%3===0?dot(24,23,20.5,b,'stroke="#252035" stroke-width="2.6"'):rr(4,3,40,39,9,b,'stroke="#252035" stroke-width="2.6"');o=`<g transform="rotate(${a%2===0?5:-5} 24 24)">`+rr(6,8,39,38,10,c)+baseShape+glyph(c,3.5,.83)+marker(38,10,.46)+'</g>';}
  else if(sty===10){o=rr(2,2,44,44,13,'#101323',`stroke="${accents[a]}" stroke-opacity=".5" stroke-width="1.2"`)+`<g opacity=".18">`+glyph(high[a],8,.88)+'</g>'+glyph(accents[a],2.9,.88)+marker(36,11,.48);}
  else{o=path('M1 10 10 1h32l5 5v32l-9 9H6l-5-5Z',base)+glyph('#FFFFFF',3.3,.87);}
@@ -181,8 +182,8 @@ function pixelIcon(i){
  ];
  const e=paths[i],c=i===5?'#CBD2F3':inks[i];return `<g shape-rendering="crispEdges" transform="scale(3)"><path d="${e[0]}" stroke="#20223A" stroke-width="1.8" fill="#20223A"/><path d="${e[0]}" fill="${c}"/><path d="${e[1]}" fill="${i===5?'#545278':'#FFF7EB'}"/>${i===3?'<path fill="#49496A" d="M4 7h8v1H4Zm0 3h6v1H4Z"/>':i===9?'<path fill="#49496A" d="M5 7h1v5H5Zm3 0h3v3H9v1h2v1H8V9h2V8H8Z"/>':''}</g>`;
 }
-const apps=Array.from({length:12},(_,art)=>({art})),D={light:0};
-let list=[];for(let i=0;i<12;i++)for(let k=0;k<12;k++)for(let c of [0,1]){
+const apps=Array.from({length:13},(_,art)=>({art})),D={light:0};
+let list=[];for(let i=0;i<12;i++)for(let k=0;k<13;k++)for(let c of [0,1]){
  if(i==11) continue;
  for(let light=0;light<=(i==6?1:0);light++){D.light=light;list.push([i,k,c,light,iconDraw(k,c?22:40,i)])}}
 console.log(JSON.stringify(list));

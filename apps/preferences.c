@@ -20,7 +20,7 @@ char *wallfiles[] = {MEDIA "/Inlet.png",
 static Config defaults = {.version = 1201,
                           .round = 13,
                           .look = 1,
-                          .pack = 1,
+                          .pack = 0,
                           .rail = 1,
                           .launcher = 1,
                           .opacity = 100,
@@ -188,7 +188,7 @@ void init_settings(void) {
     }
     if (!read_checked(CFG "/Prefs", &cfg, sizeof cfg) || cfg.version != defaults.version ||
         (unsigned)cfg.wall > 10 || (unsigned)cfg.accent > 8 || (unsigned)cfg.look >= 12 ||
-        (unsigned)cfg.pack >= 12 || (unsigned)cfg.rail >= 6 || (unsigned)cfg.launcher >= 6 ||
+        (unsigned)cfg.pack >= 12 || (unsigned)cfg.rail >= 8 || (unsigned)cfg.launcher >= 6 ||
         cfg.opacity < 78 || cfg.opacity > 100 || (unsigned)cfg.engine > 2 || (unsigned)cfg.view > 2) {
         if (!access(CFG "/Prefs", F_OK)) {
             char bin[160];
@@ -441,7 +441,7 @@ void paint_settings(Win *win) {
     if (!ri)
         label("无匹配结果", X + 21, Y + 89, 150, 13, 0, DIM, -1);
     if (H > 544)
-        label("ASTER  /  0.12.0-dev.1", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
+        label("ASTER  /  0.12.0", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
     int x = X + 213, y = Y + 73, w = W - 245;
     char b[210];
     label(sections[pg], x, Y + 34, w, 23, 1, INK, -1);
@@ -594,12 +594,12 @@ void paint_settings(Win *win) {
         host_page(x, y, w);
     } else {
         logo(x + 36, y + 45, 49, ACCENT);
-        label("Aster  0.12.0-dev.1    /    夜航", x + 82, y + 31, w - 95, 23, 1, INK, -1);
+        label("Aster  0.12.0    /    夜航", x + 82, y + 31, w - 95, 23, 1, INK, -1);
         FMT(b, "自研 x86-64 内核   ·   WebKitGTK %u.%u.%u", webkit_get_major_version(),
             webkit_get_minor_version(), webkit_get_micro_version());
         label(b, x + 82, y + 64, w - 95, 13, 0, DIM, -1);
         label("实验系统  ·  未启用网页沙箱，请勿登录账号或存放隐私数据。", x, y + 118, w, 13, 1, DANGER, -1);
-        label("本系统使用 MiSans 字体 · 小米科技有限责任公司", x, y + 147, w, 13, 0, DIM, -1);
+        label("本系统使用 MiSans 字体。", x, y + 147, w, 13, 0, DIM, -1);
         ROW(4, "键盘与操作说明", "查看", LAUNCH, HELPICON);
         ROW(5, "恢复窗口与外观等偏好", "保留文件和收藏", S_RESET, 0);
         ROW(6, "回收站", "浏览或还原", LAUNCH, TRASH);

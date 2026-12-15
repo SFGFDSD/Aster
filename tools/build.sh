@@ -3,7 +3,7 @@
 # This is a host build; neither the host kernel nor a host root tree is staged.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-WORK=${WORK:-/var/tmp/aster-0.12.0-dev.1}
+WORK=${WORK:-/var/tmp/aster-0.12.0}
 mkdir -p "$WORK"
 WORK=$(cd "$WORK" && pwd)
 [[ $WORK != / && $WORK != "$ROOT" && $WORK != "$HOME" && ! $WORK =~ [[:space:]] ]] || { echo 'Use a separate WORK directory without whitespace' >&2; exit 2; }

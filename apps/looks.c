@@ -8,7 +8,7 @@ typedef struct {
 } Preset;
 static const Preset book[] = {
     {"远潮", 5, 0, 0, 0, 0, 1, 21, 0x0A1229, 0x161B36, 0x232B4A, 0x343E5F, 0xF5F4FF, 0xB3B9D3, 0xFFC5A4},
-    {"夜航黑", 0, 1, 1, 1, 0, 0, 13, 0x030D19, 0x0B192A, 0x14243A, 0x263951, 0xEFF5FF, 0x9DAFC7, 0x9DCAFF},
+    {"夜航黑", 0, 0, 1, 1, 0, 0, 13, 0x030D19, 0x0B192A, 0x14243A, 0x263951, 0xEFF5FF, 0x9DAFC7, 0x9DCAFF},
     {"石墨", 2, 2, 2, 2, 0, 0, 6, 0x101012, 0x19191B, 0x27272B, 0x38383D, 0xF6F6F9, 0xB0B0B9, 0xF1F1F4},
     {"霜瓷", 3, 3, 3, 0, 1, 0, 17, 0xFCFCFF, 0xF2F5FB, 0xE9EEFA, 0xD7DFF0, 0x141E33, 0x56637D, 0x3059C7},
     {"暮紫", 2, 4, 4, 3, 0, 1, 29, 0x171329, 0x26203C, 0x382F54, 0x4E426D, 0xFAF5FF, 0xCBBEE6, 0xD6BCFF},
@@ -21,7 +21,7 @@ static const Preset book[] = {
     {"叠岚", 4, 6, 5, 5, 1, 0, 14, 0xFAF9F6, 0xECECEB, 0xE3E7E9, 0xCDD3D7, 0x202938, 0x566171, 0xA1433D}};
 static const char *skins[] = {"湖光立体", "轻彩 · 首版", "银墨", "白瓷", "光环", "剪纸",
                               "墨线",     "工程线",      "像素", "贴纸", "霓虹", "原版混合"};
-static const char *rails[] = {"浮动坞", "经典底栏", "窄侧栏", "顶部通栏", "浮岛", "宽侧栏"};
+static const char *rails[] = {"浮动坞", "经典底栏", "窄侧栏·左", "顶部通栏", "浮岛", "宽侧栏·左", "窄侧栏·右", "宽侧栏·右"};
 static const char *shelves[] = {"常用", "应用库", "列表", "环形", "磁贴", "分栏"};
 static const unsigned tones[2][8] = {
     {0xffc5a4, 0x9dcaff, 0xd0b6ff, 0xffa7bf, 0xfae893, 0xf2f2f7, 0xff9e8f, 0x84dcff},
@@ -30,7 +30,7 @@ static const char *tones_title[] = {"主题色", "霞杏", "冰蓝", "薰衣草"
                                     "鹅黄",   "银灰", "珊瑚", "青空"};
 static const int order_wall[] = {5, 0, 3, 2, 1, 4, 7, 8, 9, 10};
 const char *rail_name(int k) {
-    return rails[CLAMP(k, 0, 5)];
+    return rails[CLAMP(k, 0, 7)];
 }
 const char *shelf_name(void) {
     return shelves[cfg.launcher];
@@ -83,7 +83,7 @@ static Style snapshot(void) {
     return s;
 }
 static int safe(const Style *s) {
-    return s->version == 1 && (unsigned)s->look < 12 && (unsigned)s->pack < 12 && (unsigned)s->rail < 6 &&
+    return s->version == 1 && (unsigned)s->look < 12 && (unsigned)s->pack < 12 && (unsigned)s->rail < 8 &&
            (unsigned)s->launcher < 6 && (unsigned)s->accent < 9 && (unsigned)s->round <= 32 &&
            (unsigned)s->wall <= 10 && s->opacity >= 78 && s->opacity <= 100 && (unsigned)s->scale <= 1 &&
            (unsigned)s->density < 3 && memchr(s->custom, 0, sizeof s->custom) &&
@@ -196,7 +196,7 @@ void look_restore(void) {
                   .look = 1,
                   .round = 13,
                   .wall = 0,
-                  .pack = 1,
+                  .pack = 0,
                   .rail = 1,
                   .launcher = 1,
                   .opacity = 100,
@@ -332,9 +332,9 @@ void look_act(int action, int k) {
     } else if (k >= PAPER && k < PAPER + 10) {
         cfg.wall = order_wall[k - PAPER];
         cfg.fixedwall = 1;
-    } else if (k >= RAIL && k < RAIL + 6) {
+    } else if (k >= RAIL && k < RAIL + 8) {
         cfg.rail = k - RAIL;
-        cfg.labels = cfg.rail != 2;
+        cfg.labels = cfg.rail != 2 && cfg.rail != 6;
     } else if (k >= SHELF && k < SHELF + 6)
         cfg.launcher = k - SHELF;
     else if (k >= TONE && k < TONE + 9)
@@ -424,7 +424,7 @@ void look_key(guint sym) {
         int i = sym - GDK_KEY_1 + (shift ? 9 : 0);
         if (tab < 3 && i < (tab == 2 ? 10 : 12))
             look_act(S_LOOK, (tab == 0 ? SELECT : tab == 1 ? ICONS : PAPER) + i);
-        else if (tab == 3 && i < 6)
+        else if (tab == 3 && i < (ctrl ? 6 : 8))
             look_act(S_LOOK, (ctrl ? SHELF : RAIL) + i);
         else if (tab == 4 && i < 9) {
             if (!control)
@@ -554,17 +554,19 @@ void look_paint(int x, int y, int w, int h) {
         chip(LOCK_WALL, cfg.fixedwall ? "已锁定壁纸" : "跟随主题", x + cw * 2, bottom - 47, cw - 6, 34,
              cfg.fixedwall);
     } else if (tab == 3) {
-        int c = (w + gap) / 3, r = (space - 148) / 2;
+        int c = (w + gap) / 4, r = (space - 148) / 2;
         FMT(s, "任务栏　/　%s", rail_name(cfg.rail));
         label(s, x, top + 10, w, 14, 1, INK, -1);
-        for (int i = 0; i < 6; i++) {
-            int a = x + i % 3 * c, b = top + 28 + i / 3 * r, t = c - gap, q = r - gap;
+        for (int i = 0; i < 8; i++) {
+            int a = x + i % 4 * c, b = top + 28 + i / 4 * r, t = c - gap, q = r - gap;
             int on = cfg.rail == i;
             card(RAIL + i, a, b, t, q, on ? TINT : PANEL, on);
             int u = a + 12, v = b + 9, d = t - 24, f = q - 37;
             rect(u, v, d, f, 4, LINE, .72);
-            if (i == 2 || i == 5)
-                rect(u, v, i == 2 ? 9 : d / 4, f, 3, ACCENT, 1);
+            if (i == 2 || i == 5 || i == 6 || i == 7) {
+                int rw = i == 2 || i == 6 ? 9 : d / 4;
+                rect(u + (i >= 6 ? d - rw : 0), v, rw, f, 3, ACCENT, 1);
+            }
             else if (i == 4) {
                 for (int j = 0; j < 3; j++)
                     rect(u + 4 + (d - 6) * j / 3, v + f - 10, (d - 6) / 3 - 3, 7, 3, ACCENT, 1);

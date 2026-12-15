@@ -718,7 +718,7 @@ static void desktop(void) {
     add_hit(F_BG, 0, HOME_X, HOME_Y, AVW, AVH);
     if (cfg.clock) {
         char s[88];
-        int x = MW() - 295, y = HOME_Y + 55;
+        int x = HOME_X + AVW - 295, y = HOME_Y + 55;
         display_clock(s, sizeof s);
         label(s, x + 2, y + 2, 253, 36, 1, 0x121822, 1);
         label(s, x, y, 253, 36, 1, WHITE, 1);

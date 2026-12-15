@@ -223,7 +223,7 @@ static void geometry(int i, Box b) {
     int wmin = kind(i) == STATUS ? 670 : kind(i) == NOTES ? 380 : kind(i) == FILES ? 530 : 340;
     w->w = CLAMP(b.w, MIN(wmin, AVW), AVW);
     w->h = CLAMP(b.h, kind(i) == STATUS ? MIN(557, AVH) : 266, AVH);
-    w->x = CLAMP(b.x, HOME_X, MW() - w->w);
+    w->x = CLAMP(b.x, HOME_X, HOME_X + AVW - w->w);
     w->y = CLAMP(b.y, HOME_Y, HOME_Y + AVH - w->h);
     dirty = 1;
 }
@@ -232,7 +232,7 @@ static Box dock_box(int dock) {
     int right = dock & 2, bottom = dock & 8;
     int x = HOME_X + (right ? AVW / 2 : 0);
     int y = bottom ? AVH / 2 : 0;
-    return (Box){x, HOME_Y + y, right ? MW() - x : AVW / 2, (dock & 4) ? AVH / 2 : AVH - y};
+    return (Box){x, HOME_Y + y, right ? HOME_X + AVW - x : AVW / 2, (dock & 4) ? AVH / 2 : AVH - y};
 }
 static void reflow(int reload) {
     if (!screen || !cr)
@@ -516,7 +516,7 @@ static void panel(void) {
     int at_top = cfg.top || cfg.rail == 0;
     int b = at_top ? HOME_Y + 9 : HOME_Y + AVH - 9;
     if (menu == 1) {
-        int x = SIDE_RAIL ? HOME_X + 9 : cfg.rail == 4 ? 24 : 12;
+        int x = SIDE_RAIL ? (RIGHT_RAIL ? HOME_X + AVW - 537 : HOME_X + 9) : cfg.rail == 4 ? 24 : 12;
         int y = SIDE_RAIL ? 11 : at_top ? b : b - 532;
         x = CLAMP(x, 4, MW() - 532);
         y = CLAMP(y, 4, MH() - 536);
@@ -525,12 +525,12 @@ static void panel(void) {
         return;
     }
     if (menu == 2) {
-        int x = SIDE_RAIL ? HOME_X + 10 : MW() - 353, y = at_top ? b : b - 384;
+        int x = SIDE_RAIL ? (RIGHT_RAIL ? HOME_X + AVW - 350 : HOME_X + 10) : MW() - 353, y = at_top ? b : b - 384;
         plate(x, y, 340, 384);
         paint_calendar(x, y);
     }
     if (menu == 3) {
-        int x = SIDE_RAIL ? HOME_X + 10 : MW() - 365, y = at_top ? b : b - 266;
+        int x = SIDE_RAIL ? (RIGHT_RAIL ? HOME_X + AVW - 362 : HOME_X + 10) : MW() - 365, y = at_top ? b : b - 266;
         plate(x, y, 352, 266);
         paint_quick(x, y);
     }
@@ -959,7 +959,7 @@ static void move_window(void) {
         b.y += dy;
         snap = 0;
         if (cfg.snap) {
-            int l = mx<HOME_X + 11, r = mx> MW() - 12, t = my < HOME_Y + 10, bot = my >= HOME_Y + AVH - 11;
+            int l = mx<HOME_X + 11, r = mx> HOME_X + AVW - 12, t = my < HOME_Y + 10, bot = my >= HOME_Y + AVH - 11;
             if (l || r) {
                 snap = 2;
                 snapbox = dock_box((r ? 2 : 1) | (t ? 4 : bot ? 8 : 0));
@@ -1765,7 +1765,7 @@ int main(void) {
         toast(hw.fs_health == 1 ? "使用可读的一代 · 只读保护，先备份再离线恢复"
                                 : "个人卷异常，已锁定写入，请从副本恢复");
     run(NULL);
-    fprintf(stderr, "[Aster] desktop ready %dx%d · 0.12.0-dev.1 Inlet\n", MW(), MH());
+    fprintf(stderr, "[Aster] desktop ready %dx%d · 0.12.0 Inlet\n", MW(), MH());
     g_timeout_add(13, run, NULL);
     gtk_main();
     return 0;

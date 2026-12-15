@@ -192,7 +192,7 @@ def inspect(img, clean=False, destination=None, vm=None, system=None):
             check(entry("/system/ThirdParty.txt")[1] > 10000, "third-party notices missing")
             if tag == b"ASTERFS3":
                 check(b"/system/pinyin.tsv" not in lookup, "unexpected legacy input table in a current image")
-                check(read("/system/Release") == b"0.12.0-dev.1\n", "wrong system version")
+                check(read("/system/Release") == b"0.12.0\n", "wrong system version")
                 for label, digest in (
                     ("MiSans-Medium.ttf", "b03e98374e971594b0b7a9706d0704241f76e1b88556cdda79c5039ef8a638d1"),
                     ("MiSans-Semibold.ttf", "77c23f31ae124867778344970155a0c8d34a89897dedaab81aeee82ff00a4ce6"),
@@ -264,7 +264,7 @@ if __name__ == "__main__":
     ap.add_argument(
         "--profile",
         action="store_true",
-        help="also validate a pristine 0.12.0-dev.1 VirtualBox profile (requires --vm)",
+        help="also validate a pristine 0.12.0 VirtualBox profile (requires --vm)",
     )
     ap.add_argument("--system", type=Path, metavar="ID_FILE", help="compare the fixed sector SHA256")
     mode = ap.add_mutually_exclusive_group()

@@ -149,11 +149,11 @@ with (root / "apps/atlas.inc").open("w") as f:
         + ",\n".join(gradients)
         + "};\nstatic const Paint paints[]={\n"
         + ",\n".join(items)
-        + "};\nstatic const Span atlas[11][12][2][2]={\n"
+        + "};\nstatic const Span atlas[11][13][2][2]={\n"
     )
     for i in range(11):
         f.write("{\n")
-        for k in range(12):
+        for k in range(13):
             f.write(
                 "{"
                 + ",".join(

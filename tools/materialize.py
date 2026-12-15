@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Recreate the complete Aster 0.12.0-dev.1 VM, NOT an update or migration.
+"""Recreate the complete Aster 0.12.0 VM, NOT an update or migration.
 Usage: python -I -B materialize.py /fresh-copy-of-0.11.0/Aster.vdi NEW_DIR
 Python 3.11+ stdlib. Offline only. The reference disk is opened as rb; no
 executables from it are run. Never point at a personal VM or a snapshot.
@@ -198,7 +198,7 @@ def restore(old, target):
         with (folder / name).open("rb") as src, dest.open("xb") as out:
             shutil.copyfileobj(src, out)
         check(sha(dest) == entries[name], "damage writing " + name)
-    print("OK: Aster 0.12.0-dev.1. The old disk is unchanged.")
+    print("OK: Aster 0.12.0. The old disk is unchanged.")
     print("VDI SHA256:", IMAGE)
     print("Read START.txt; add a writable COPY of", target / "Aster.vbox")
 

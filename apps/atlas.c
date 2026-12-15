@@ -131,7 +131,7 @@ void art_metrics(int elapsed) {
             cfg.look, cfg.pack, elapsed, hits, misses, n, total, hw.ram_free);
 }
 int art_icon(int pack, int id, int x, int y, int sz) {
-    static const int map[] = {1, 2, 3, 6, 5, 4, 7, 7, -1, 8, -1, 1, -1, -1, 10, -1, 11, -1};
+    static const int map[] = {1, 2, 3, 6, 5, 4, 7, 12, -1, 8, -1, 1, -1, -1, 10, -1, 11, -1};
     if (id < 0 || id >= COUNT(map) || map[id] < 0 || pack < 0 || pack >= 11 || sz < 1)
         return 0;
     int which = map[id], light = pack == 6 && cfg.light;
