@@ -493,7 +493,7 @@ void file_info(const char *p) {
     }
     uint64_t occ = 0;
     int64_t n = logical(p, 0, &occ);
-    display_time(timebuf, sizeof timebuf, s.st_mtime, 1);
+    display_stamp(timebuf, sizeof timebuf, s.st_mtime);
     struct tm local;
     localtime_r(&s.st_mtime, &local);
     strftime(timebuf, sizeof timebuf, "%Y-%m-%d %H:%M:%S", &local);
@@ -719,7 +719,7 @@ static void desktop(void) {
     if (cfg.clock) {
         char s[88];
         int x = MW() - 295, y = HOME_Y + 55;
-        display_time(s, sizeof s, time(NULL), 0);
+        display_clock(s, sizeof s);
         label(s, x + 2, y + 2, 253, 36, 1, 0x121822, 1);
         label(s, x, y, 253, 36, 1, WHITE, 1);
         FMT(s, "%d 月 %d 日    /    星期%s", date.tm_mon + 1, date.tm_mday,
@@ -969,7 +969,7 @@ static void drawlist(int id, Folder *f, int x, int y, int w, int h) {
                 label(text, a + 36, b + 15, n - 44, 13, 0, t->selected ? ACCENT : INK, -1);
             } else {
                 if (k == 1)
-                    display_time(buf, sizeof buf, t->mtime, 1);
+                    display_stamp(buf, sizeof buf, t->mtime);
                 if (k == 2)
                     STR(buf, type(t));
                 if (k == 3) {

@@ -148,7 +148,7 @@ static void statusbar(int x, int y, int w, int h, int hoverpeek) {
     dot(edge - 55, mid - 5, 3, hw.ip ? 0x48cb89 : DANGER, 1);
     glyph(hw.pcm && hw.volume ? 12 : 13, edge - 24, mid, INK);
     add_hit(FAST, 0, x, y, edge - x, h);
-    display_time(tm, sizeof tm, time(NULL), 0);
+    display_clock(tm, sizeof tm);
     label(tm, edge, mid - (mini ? 0 : 9), mini ? 95 : 112, 13, 1, INK, 0);
     if (!mini) {
         FMT(tm, "%04d / %02d / %02d", date.tm_year + 1900, date.tm_mon + 1, date.tm_mday);
@@ -182,7 +182,7 @@ void paint_rail(int hoverpeek) {
             tool(LAUNCH, STATUS, 24, r - 45, h - 132, 36, 0);
             button(FAST, 0, hw.ip ? "网络与声音" : "离线与声音", 9, h - 86, r - 18, 31, 0);
             char text[48];
-            display_time(text, sizeof text, time(NULL), 0);
+            display_clock(text, sizeof text);
             label(text, 3, h - 28, r - 6, 14, 1, INK, 0);
             add_hit(CALENDAR, 0, 0, h - 50, r, 49);
         } else {

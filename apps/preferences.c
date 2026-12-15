@@ -119,16 +119,22 @@ void fmt_size(char *s, size_t len, uint64_t size) {
     else
         snprintf(s, len, "%.2f MiB", size / 1048576.);
 }
-void display_time(char *s, int len, time_t t, int day) {
+/* File/history timestamps come from the record. A live clock instead uses
+ * the same minute snapshot as the date, calendar and narrow task rail. A
+ * slow repaint can straddle midnight; never reread time between layers. */
+void display_stamp(char *s, int len, time_t t) {
     struct tm b;
-    localtime_r(&t, &b);
-    if (day)
+    if (localtime_r(&t, &b))
         strftime(s, len, "%Y-%m-%d %H:%M", &b);
-    else if (cfg.military)
-        strftime(s, len, "%H:%M", &b);
+    else if (len > 0)
+        s[0] = 0;
+}
+void display_clock(char *s, int len) {
+    if (cfg.military)
+        strftime(s, len, "%H:%M", &date);
     else
-        snprintf(s, len, "%s %d:%02d", b.tm_hour >= 12 ? "下午" : "上午", (b.tm_hour + 11) % 12 + 1,
-                 b.tm_min);
+        snprintf(s, len, "%s %d:%02d", date.tm_hour >= 12 ? "下午" : "上午", (date.tm_hour + 11) % 12 + 1,
+                 date.tm_min);
 }
 static Config saved;
 static int uncommitted, backed;
@@ -513,7 +519,7 @@ void paint_settings(Win *win) {
         }
     } else if (pg == 3) {
         char t[96];
-        display_time(t, sizeof t, time(NULL), 0);
+        display_clock(t, sizeof t);
         ROW(0, "24 小时制", t, S_TOGGLE, 10);
         ROW(1, "日历", "查看月份…", CALENDAR, 0);
         FMT(b, "AC97   ·   %d%%", cfg.volume);

@@ -197,7 +197,7 @@ static void library(int id, Box b) {
             tool(W_DEL, i, 22, x + w - 42, z + 9, 33, 0);
         } else {
             char timebuf[50];
-            display_time(timebuf, sizeof timebuf, r->stamp, 1);
+            display_stamp(timebuf, sizeof timebuf, r->stamp);
             label(timebuf, x + w - 150, z + 26, 143, 12, 0, DIM, 1);
         }
     }
