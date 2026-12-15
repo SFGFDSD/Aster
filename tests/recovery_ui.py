@@ -5,7 +5,11 @@ The double-failure copy and all payloads are made by this test in a new dir.
 """
 
 from pathlib import Path
-import argparse, shutil, subprocess, sys, json
+import argparse
+import shutil
+import subprocess
+import sys
+import json
 from driver import VM, sha, require
 from journey import R, DOCS, inspect, snap
 from transfer import Disk, SLOT, publish

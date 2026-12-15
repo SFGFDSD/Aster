@@ -4,7 +4,9 @@ Physical PS/2 and RGB checks; the test does not supply the Board's own seed.
 """
 
 from pathlib import Path
-import json, subprocess, sys
+import json
+import subprocess
+import sys
 from PIL import Image
 from driver import VM, require, sha
 from reader import setting, close

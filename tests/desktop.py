@@ -4,13 +4,17 @@ Logs, screenshots and disposable VDI copies are made in a NEW results folder.
 """
 
 from pathlib import Path
-import argparse, json, sys, wave, re
+import argparse
+import json
+import sys
+import wave
+import re
 from PIL import Image, ImageChops, ImageStat
 from driver import VM, require, sha
 
 R = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(R / "tools"))
-from transfer import inspect, DOCS
+from transfer import inspect, DOCS  # noqa: E402 - local tools path must come first
 
 
 def letters(u, word="FoldJS", proof=None):

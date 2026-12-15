@@ -4,7 +4,12 @@ Needs an unmodified v0.11.0 tree, new work/root, both dark100.png, new output fo
 The subtests render trusted local source from these two code trees.
 """
 
-import json, itertools, os, shlex, subprocess, sys
+import json
+import itertools
+import os
+import shlex
+import subprocess
+import sys
 from pathlib import Path
 import numpy as np
 from PIL import Image

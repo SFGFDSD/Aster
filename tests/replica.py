@@ -4,7 +4,13 @@ cancelled update, whole-directory switch, rename, a same-name other object
 on an independent disk and explicit new identity. No network or private data.
 """
 
-import argparse, sys, os, struct, json, subprocess, shutil
+import argparse
+import sys
+import os
+import struct
+import json
+import subprocess
+import shutil
 from pathlib import Path
 from driver import VM, require, sha
 from journey import K, checked, inspect, snap, webpage, DOCS, NAME, R

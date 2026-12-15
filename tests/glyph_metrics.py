@@ -8,7 +8,9 @@ The default line size changes from 15 to 17 px. For fixed-size tests see ink_ab.
 Larger native text is a separate check, not a same-size WebKit comparison.
 """
 
-import json, sys, csv
+import json
+import sys
+import csv
 from pathlib import Path
 from PIL import Image
 

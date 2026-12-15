@@ -5,7 +5,9 @@ No shared folders, host drives, host paths, USB or drag/drop. Text sharing off b
 """
 
 from pathlib import Path
-import argparse, struct, uuid
+import argparse
+import struct
+import uuid
 from xml.sax.saxutils import quoteattr
 
 p = argparse.ArgumentParser()

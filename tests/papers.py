@@ -6,7 +6,10 @@ solely as an independent comparison for native 1280x800 sources.
 """
 
 from pathlib import Path
-import sys, re, hashlib, json
+import sys
+import re
+import hashlib
+import json
 from PIL import Image
 from driver import VM, require
 

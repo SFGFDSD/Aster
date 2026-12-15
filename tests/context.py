@@ -4,7 +4,11 @@ and cancel. No network, browser hooks, WebDriver or privileged page scripts.
 """
 
 from pathlib import Path
-import argparse, hashlib, struct, subprocess, sys
+import argparse
+import hashlib
+import struct
+import subprocess
+import sys
 from PIL import Image
 from driver import VM, require, sha
 from journey import R, K, DOCS, checked, inspect, snap, webpage

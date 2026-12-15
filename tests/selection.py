@@ -4,7 +4,9 @@ clipboard directions and file/text independence. Default 1280x800 layout.
 PS/2 only. Read exact UTF-8 back after S5, not from a screenshot or JS bridge.
 """
 
-import argparse, subprocess, sys
+import argparse
+import subprocess
+import sys
 from pathlib import Path
 from driver import VM, require, sha
 from journey import R, snap, inspect, DOCS, webpage

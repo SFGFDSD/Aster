@@ -5,7 +5,11 @@ unmodified outlines; change in-memory Pango and Fontconfig options together.
 Do not substitute this for a real guest frame or rank fonts by pixel counts.
 """
 
-import os, sys, shlex, subprocess, json
+import os
+import sys
+import shlex
+import subprocess
+import json
 from pathlib import Path
 from PIL import Image
 import numpy as np

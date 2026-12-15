@@ -3,7 +3,13 @@
 Creates only fresh test files. Use a clean 0.10 VDI. No host directories are mounted.
 """
 
-import argparse, sys, subprocess, os, struct, io, zipfile
+import argparse
+import sys
+import subprocess
+import os
+import struct
+import io
+import zipfile
 from pathlib import Path
 from driver import VM, require, sha
 from desktop import letters

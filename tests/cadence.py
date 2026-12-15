@@ -7,7 +7,10 @@ No navigation data, cookie values, query strings, or key text are exported.
 """
 
 from pathlib import Path
-import json, statistics, sys, re
+import json
+import statistics
+import sys
+import re
 from driver import require
 
 

@@ -6,7 +6,12 @@ script a personal machine. Use isolated, trusted QA paths only.
 """
 
 from pathlib import Path
-import argparse, json, queue, subprocess, sys, threading
+import argparse
+import json
+import queue
+import subprocess
+import sys
+import threading
 from http.server import ThreadingHTTPServer
 from driver import VM, sha, require
 from indexed import audit, Endpoint, start
@@ -24,7 +29,7 @@ def run(image, indexed, out, ram, pace):
     values = read(indexed / "tokens.json")
     require(
         set(values) == {"ordinary", "Amber", "Birch", "private"}
-        and all(type(n) == int and 0 < n < 2**32 for n in values.values()),
+        and all(type(n) is int and 0 < n < 2**32 for n in values.values()),
         "incomplete synthetic fixture",
     )
     require(

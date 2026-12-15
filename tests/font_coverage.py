@@ -6,7 +6,11 @@ coverage, locale-specific glyph forms or subjective rendering quality.
 
 from pathlib import Path
 from fontTools.ttLib import TTFont
-import json, os, sys, subprocess, hashlib
+import json
+import os
+import sys
+import subprocess
+import hashlib
 
 CHECK = "设置便笺器窗国目重中文标点：夜航，远潮。Il1 / O0 / 8B 香港臺灣繁體漢字網頁顏色閱讀儲存權限軟體瀏覽器觀塘麥當勞「」〈〉《》… café cafe\u0301"
 

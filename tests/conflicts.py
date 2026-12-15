@@ -3,7 +3,10 @@
 removal of a separate shortcut on a test-only VM without networking."""
 
 from pathlib import Path
-import argparse, sys, subprocess, os
+import argparse
+import sys
+import subprocess
+import os
 from driver import VM, sha, require
 from journey import R, inspect, DOCS, snap
 

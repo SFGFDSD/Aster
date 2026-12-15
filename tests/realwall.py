@@ -1,6 +1,8 @@
 """Unobstructed native QEMU screenshots. Never open the source VDI for writing."""
 from pathlib import Path
-import sys, hashlib, json, re
+import sys
+import hashlib
+import json
 from PIL import Image
 from driver import VM, require
 

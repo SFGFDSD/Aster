@@ -7,7 +7,9 @@ Use selection.py as well for real keystrokes and a non-editable selection.
 """
 
 from pathlib import Path
-import argparse, subprocess, sys
+import argparse
+import subprocess
+import sys
 from PIL import Image
 from driver import VM, sha, require
 from journey import DOCS, inspect, webpage, snap, R

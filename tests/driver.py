@@ -3,7 +3,13 @@ There is no memory monitor, in-guest test server or debug file write path.
 """
 
 from pathlib import Path
-import hashlib, socket, time, json, subprocess, re, shutil
+import hashlib
+import socket
+import time
+import json
+import subprocess
+import re
+import shutil
 from PIL import Image
 
 

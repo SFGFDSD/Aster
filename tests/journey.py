@@ -5,7 +5,14 @@ The recording is for the 1280x800 default theme and PS/2 gain. Inspect the shots
 """
 
 from pathlib import Path
-import argparse, sys, subprocess, struct, zlib, json, zipfile, io
+import argparse
+import sys
+import subprocess
+import struct
+import zlib
+import json
+import zipfile
+import io
 from driver import VM, sha, require
 from desktop import letters
 from transfer import DOCS, inspect

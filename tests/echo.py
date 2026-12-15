@@ -4,7 +4,9 @@ Use an isolated clean disk and a NEW output folder; no network or scripting.
 """
 
 from pathlib import Path
-import argparse, subprocess, sys
+import argparse
+import subprocess
+import sys
 from desktop import letters
 from driver import VM, require, sha
 from journey import DOCS, K, R, inspect, snap

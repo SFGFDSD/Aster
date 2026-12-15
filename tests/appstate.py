@@ -5,7 +5,11 @@ change; cold-open; exercise Cancel and Clear on exactly one application.
 """
 
 from pathlib import Path
-import argparse, json, struct, subprocess, sys
+import argparse
+import json
+import struct
+import subprocess
+import sys
 from driver import VM, require, sha
 from journey import K, R, DOCS, snap, inspect, checked
 from replica import launch, close

@@ -4,7 +4,11 @@ Used by the incremental build route; never execute binaries from the source VDI.
 """
 
 from pathlib import Path
-import os, sys, stat, struct, shutil
+import os
+import sys
+import stat
+import struct
+import shutil
 from prism import Disk, INDEX, records, check, DOCS
 from verify import fingerprint
 

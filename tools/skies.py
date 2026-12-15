@@ -1,7 +1,9 @@
 """Five landscapes for Aster. All shapes, light, and textures are functions of
 pixel coordinates and seeds. No image, model, network, or font input."""
 
-import pathlib, sys, random
+import pathlib
+import sys
+import random
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -214,9 +216,9 @@ def inlet():
         k = r.random()
         cy = hor + 295 * k
         cx = r.randrange(DW)
-        l = r.randrange(2, 30) * (k + 0.25)
+        half_wave = r.randrange(2, 30) * (k + 0.25)
         if im.getpixel((cx * K, int(cy * K)))[1] > 26:
-            line((cx - l, cy, cx + l, cy), (137, 244, 227, r.randint(6, 45)))
+            line((cx - half_wave, cy, cx + half_wave, cy), (137, 244, 227, r.randint(6, 45)))
 
     def tree(X, Y, S):
         ink = "#030d19"
@@ -352,11 +354,11 @@ def mist():
     a = mix(a, c("fffbe2"), edge(48 - R))
     cloud = noise(15, 82)
     for i in range(8):
-        l = profile(
+        ridge_y = profile(
             [330 + 42 * i + 40 * sin(j * 0.74 + i * 3.5) - 110 * (j / 8 - 1) ** 2 for j in range(17)],
             13,
         )
-        z = y - l - 14 * sin(x / 125 + i * 0.2) - 12 * cloud
+        z = y - ridge_y - 14 * sin(x / 125 + i * 0.2) - 12 * cloud
         shade = mix(c("235d6b"), c("001f30"), np.full_like(x, i / 7))
         f = mix(shade, c("dbebd9"), sat(0.01 * z + 0.59 - 0.092 * i + 0.07 * cloud))
         a = mix(a, f, edge(z))

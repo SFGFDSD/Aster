@@ -7,7 +7,12 @@ Authenticating the .dsc signatures and reviewing license terms are separate.
 """
 
 from pathlib import Path
-import argparse, csv, hashlib, re, sys, lzma
+import argparse
+import csv
+import hashlib
+import re
+import sys
+import lzma
 from catalog import catalog
 from prism import Disk, check
 
@@ -72,7 +77,7 @@ def inventory(disk):
     for t in table:
         k = t["source"], t["source_version"]
         check(
-            t["source_url"].startswith("https://") and (not k in sources or t["source_url"] == sources[k]),
+            t["source_url"].startswith("https://") and (k not in sources or t["source_url"] == sources[k]),
             "check source index",
         )
         sources[k] = t["source_url"]

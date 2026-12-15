@@ -7,7 +7,21 @@ or imported VM is usable only after the final OK marker has been written.
 """
 
 from pathlib import Path
-import argparse, contextlib, hashlib, json, os, re, shutil, stat, struct, subprocess, sys, time, unicodedata, uuid, zipfile
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import time
+import unicodedata
+import uuid
+import zipfile
 from prism import (
     DOCS,
     records,
@@ -452,9 +466,11 @@ def make_vm(args):
 
 def make_export(args):
     digest = filehash(args.disk)
-    _,_,s,system,bad=inspect(args.disk,args.recover)
-    with args.disk.open('rb') as f:current_release(Disk(f))
-    if args.system:check(args.system.read_text('ascii').strip()==system,'unexpected system digest')
+    _, _, s, system, bad = inspect(args.disk, args.recover)
+    with args.disk.open("rb") as f:
+        current_release(Disk(f))
+    if args.system:
+        check(args.system.read_text("ascii").strip() == system, "unexpected system digest")
     prefix = DOCS if args.all else OUTBOX + b"/"
     rows = []
     seen = set()

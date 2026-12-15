@@ -4,7 +4,8 @@ slots versus Apply, cold reload, and scoped reset. Keyboard + pointer only.
 The other preferences must not be part of a saved style. No real data.
 """
 
-import argparse, struct
+import argparse
+import struct
 from pathlib import Path
 from driver import VM, require, sha
 from journey import inspect, checked, snap

@@ -9,8 +9,17 @@ unchanged guest WebKit. Aggregate port counts are not HTTP request evidence.
 Do not redistribute private test frames, audio or the resulting data disk.
 """
 
-import argparse, collections, contextlib, ipaddress, json, re, shutil
-import socket, struct, subprocess, threading
+import argparse
+import collections
+import contextlib
+import ipaddress
+import json
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import threading
 from pathlib import Path
 from driver import VM, require
 from network import states

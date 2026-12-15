@@ -4,7 +4,9 @@ non-ASCII selections must not be split in a real PrismFS text document.
 Only use an isolated clean guest and a new folder.
 """
 
-import argparse, subprocess, sys
+import argparse
+import subprocess
+import sys
 from pathlib import Path
 from driver import VM, require, sha
 from journey import R, DOCS, snap, inspect

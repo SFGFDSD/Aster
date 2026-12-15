@@ -6,7 +6,11 @@ Runs TCG, not VirtualBox. No in-place writes to source media, no network.
 """
 
 from pathlib import Path
-import argparse, sys, subprocess, json, hashlib
+import argparse
+import sys
+import subprocess
+import json
+import hashlib
 from PIL import Image
 from echo import run as echo
 from driver import VM, require, sha
