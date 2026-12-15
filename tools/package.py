@@ -1,15 +1,30 @@
 #!/usr/bin/env python3
 """Build the 0.12.0-dev.1 VM, exchange tools or optional upstream depot from a clean Source
-checkout. Not an uploader. VM mode accepts ONLY the pinned unbooted 0.12.0-dev.1 pair
-from this source release. Never recursively package a VM directory.
+checkout. Not an uploader. VM mode is blocked on uncleared builds. It checks the
+exact unbooted 0.12.0-dev.1 pair. Never recursively package a VM directory.
 Transfer mode uses Pillow to generate a known, non-private test project.
 """
 
 from pathlib import Path
-import hashlib, io, tarfile
-import argparse, csv, json, lzma, os, shutil, struct, subprocess, sys, tempfile, time, zipfile
+from ship_state import require_machine_clearance
+import hashlib
+import io
+import tarfile
+import argparse
+import csv
+import json
+import lzma
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
 from check_exchange import STAMP, SAMPLE, sample
 from prism import check
+from materialize import IMAGE, CONFIG
 from transfer import filehash
 from verify import profile, inspect
 from provenance import inventory
@@ -19,7 +34,10 @@ NAME = "Aster-0.12.0-dev.1-"
 BASE_TIME = 1797033600
 DOCS = (
     "START.txt DEV12.md IMAGE.sha256 SYSTEM.id PRISM.md BUILD.md BASE08.id TRANSFER.md GUIDE.md "
-    "NAVIGATION.tsv GLYPHS.tsv RESULTS.md"
+    "DELIVERY.md BUILDS.tsv MEASUREMENTS.tsv POINTER.tsv DISPLAY.md FRONTEND.tsv PAINT.tsv EXPOSURE.tsv "
+    "SIGNAL.tsv READINGS.tsv PROJECTION.tsv "
+    "COST.tsv KEYS.tsv POLL.tsv PASSAGES.tsv ICONS.tsv CLOCK.tsv MIDNIGHT.tsv SHADOW.tsv WINDOWS.tsv "
+    "INTERRUPTED.tsv RESPONSE.tsv PLAYBACK.tsv NAVIGATION.tsv GLYPHS.tsv WEB.tsv RESULTS.md SITES.md FOLD.md VBOX.md CHANGES.md COMPAT.md BASELINE.md"
 )
 HELPERS = "verify.py prism.py catalog.py"
 
@@ -61,6 +79,7 @@ def check_pair(folder):
 
 
 def vm(folder, tmp, out):
+    require_machine_clearance(IMAGE, CONFIG)
     check_pair(folder)
     root = tmp / "Aster-0.12.0-dev.1"
     common(root)
@@ -288,6 +307,8 @@ def main():
     b.add_argument("indexes", type=Path)
     b.add_argument("output_dir", type=Path)
     a = p.parse_args()
+    if a.mode == "vm":
+        require_machine_clearance(IMAGE, CONFIG)
     d = a.output_dir.resolve(strict=True)
     check(d.is_dir(), "choose an existing output directory")
     n = (

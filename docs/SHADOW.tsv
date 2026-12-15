@@ -1,0 +1,15 @@
+host_test	batch	n	old_mean_ms	new_mean_ms
+shadow7	1	30	1.3515	0.9934
+shadow7	2	30	1.3862	1.0189
+shadow7	3	30	1.3775	1.0381
+shadow7	4	30	1.3784	1.2270
+shadow7	5	30	1.3816	1.0249
+shadow7	6	30	1.4634	1.0138
+shadow7	7	30	1.3833	1.0240
+shadow-pair	1	30	1.7065	1.2765
+shadow-pair	2	30	1.3388	1.0907
+shadow-pair	3	30	1.3512	0.9877
+shadow-pair	4	30	1.3362	0.9811
+shadow-pair	5	30	1.4000	0.9866
+shadow-pair	6	30	1.3475	0.9849
+shadow-pair	7	30	1.3331	0.9823

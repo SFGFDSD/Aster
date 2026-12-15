@@ -51,3 +51,7 @@ libwebp-dev
 libsqlite3-dev
 socat
 openssl
+libfontconfig-dev
+libpango1.0-dev
+python3-fonttools
+fontconfig

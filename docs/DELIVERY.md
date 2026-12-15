@@ -1,62 +1,14 @@
-# 0.11.0 夜航 · 本地候选交接
+# 0.12.0-dev.1 · 本地开发检查点
 
-这是新机，不是增量更新。旧系统保持原状。整机只需要第一个压缩包；**源码、交换包和浏览器里的选样都不能直接开机**。没有预设在线发行链接。
+**整机停交，未发布。** [独立窗口闪黑仍可复现](DISPLAY.md)（`dial1` 四次中三次，`pier2` 四次中四次）。带有本版号的 VDI、XML、整机还原数据和交换套件均不是本次交付物。源码、文档和离线实机对照页不是可开机镜像。**不要把试验机注册到日用环境，不要用实验产物覆盖旧机。**
 
-| 附件前缀 `Aster-0.11.0-` | 内容 |
-|---|---|
-| `VirtualBox.7z` | 整个 `Aster-0.11.0/`，含配对的 `Aster.vbox`、`Aster.vdi`、说明、只读核验工具及第三方通知 |
-| `Source.zip` | 源代码、内核、桌面、图标母稿、测试、工具、台账及构建说明，不含用户盘、站点副本或通道内容 |
-| `Transfer.zip` | 关机后导入、导出、同版重建及静态练习文件，见 [TRANSFER](TRANSFER.md) |
-| `Commits.bundle` | 针对 [开发基点](BASELINE.md) 的 Git 变更，使用者不需要此文件 |
-| `QuickStart.html` | 可断网查阅的开机步骤、设置路径、截屏和实测边界；不是系统本身 |
-| `SHA256SUMS` | 核对本批附件；整机包内部的清单另管未启动镜像和辅助材料 |
+- 以 [0.11.0 的提交 `bc8d672`](BASELINE.md) 为只读开发基线。新机没有复用用户盘或迁移原站点资料；不修改旧机、远端分支、标签或 Release。备份应含整个关机目录、快照及目录外的关联介质。要回退就从旧机自己的完整副本启动，绝不让两台机器共享同一块可写盘。
+- [开发记录](RESULTS.md) 区分通过、失败、未复现、受阻、未测。各试盘见 [BUILDS](BUILDS.tsv)。[IMAGE.sha256](IMAGE.sha256)、[SYSTEM.id](SYSTEM.id)、[系统目录](CONTENTS.tsv) 是双页**实验**构建 `dial1`（含图标、时钟修订）的未启动参考值，不是签名、正式下载或批准发版的凭据。修改配置、登记、开机后不要再对使用中的文件核对空机摘要。
+- 已保全故障盘、触发前后原始采样、关机状态和摘要。试验记录可以脱敏导出，不能把私有测试目录、故障盘、完整日志、共享文字或站点状态混进源码。独立运行目录和导出的统计表不是同一件事。没有从故障盘恢复或派生交付盘。
+- 项目内的 `tools/package.py vm`、`tools/pack_delta.py` 和 `tools/portable.py` 共用 [构建侧检查](../tools/ship_state.py)，当前没有批准的镜像对。执行 `python3 -B tests/hold.py` 可用空临时目录核对拒绝行为；无需开机。该检查防止误打包，**不是**安全边界，不影响从源码做隔离诊断、只读核查已有盘或备份救援。还原工具草案不代表已经生成或验证可用的还原包。
 
-## 验证已收到的副本
+## 解除停交前
 
-首先对压缩包核对可信的外部 SHA-256。Windows 可用 `Get-FileHash .\Aster-0.11.0-VirtualBox.7z -Algorithm SHA256`。完整解压到空目录，先核对，后注册**工作副本**。不要双击 `.vdi`，不要与旧机放在一起，也不要同时注册同一原始镜像的多份文件副本。
-
-在解压的可信 Source 根目录执行（Bash / Python 3.11+）：
-
-```bash
-set -euo pipefail
-C=/lab/unpacked/Aster-0.11.0
-T=/lab/unpacked/Transfer
-(cd "$C" && sha256sum -c SHA256SUMS && sha256sum -c Extras.sha256)
-(cd "$T" && sha256sum -c SHA256SUMS)
-cmp docs/SYSTEM.id "$C/SYSTEM.id"
-cmp docs/IMAGE.sha256 "$C/SHA256SUMS"
-python3 tools/verify.py --clean --profile --vm "$C/Aster.vbox" --system docs/SYSTEM.id "$C/Aster.vdi"
-python3 tools/catalog.py "$C/Aster.vdi" | cmp docs/CONTENTS.tsv -
-python3 tools/provenance.py --disk "$C/Aster.vdi"
-```
-
-初始 `.vbox/.vdi` 的哈希在登记、开机或改设置后改变是正常现象。已使用的盘按 [交换手册](TRANSFER.md) 核验和备份，不再套用 `--clean`。校验和用于查错，不能替代签名、来源认证或法律审查。VM 默认虚拟网卡为 NAT 且网线接通；试用建议先在副本上断开，剪贴板默认禁用。
-
-## 开发者交接
-
-在已有确切基点的**本地开发副本**中读取 bundle，不需要访问远程仓库：
-
-```bash
-git cat-file -e b62110d3a7a7a51294e644d487a93ba493d38d8a^{commit}
-git bundle verify ../Aster-0.11.0-Commits.bundle
-git fetch ../Aster-0.11.0-Commits.bundle refs/heads/work/v0.11.0
-git log --oneline b62110d3a7a7a51294e644d487a93ba493d38d8a..FETCH_HEAD
-git worktree add --detach ../inspect-011 FETCH_HEAD
-```
-
-没有基点可直接用 Source。构建步骤见 [BUILD](BUILD.md)；[第三方说明](../third-party/README.md) 单列沿用的运行库和对应上游源档，不把新版本自有代码、台账和说明误算成旧版整包的字节。无旧偏好迁移器、差分升级包或自动发布器。
-
-## 再打包与测试
-
-只在可信开发环境、独立输出目录操作。`tools/package.py vm` 只接受原始两件的精确哈希，不会打包运行过的目录、快照、测试站或日志。自行构建的不同 UUID 镜像应使用自己的指纹、标识及相应台账，不得标称本批原件。
-
-```bash
-O="$(mktemp -d /var/tmp/aster-release.XXXXXXXX)"
-python3 tools/package.py transfer "$O"
-python3 tools/package.py vm "$C" "$O"
-# 另在本地 Git 工作树、对应提交上执行：
-git archive --format=zip --prefix=Aster-0.11.0-Source/ -o "$O/Aster-0.11.0-Source.zip" HEAD
-git -c pack.threads=1 -c pack.compression=6 -c pack.window=0 bundle create "$O/Aster-0.11.0-Commits.bundle" refs/heads/work/v0.11.0 ^b62110d3a7a7a51294e644d487a93ba493d38d8a
-```
-
-将新包按开头的步骤重新解开并核对，在[专用试验环境](TESTS.md)用 `python3 tests/handbook.py "$C" "$T" /lab/unused-name --ram 1350 --pace 1.07` 走默认便笺、灯廊、同版交换与回声笺。需要多份临时磁盘空间；启动副本不得用于分发。
+1. 用全新实验输入定位并修复切换问题。独立前端与有宿主驱动的普通前端分开验。不得降低黑屏判据、跳过失败方向或把只在稳定后截图说成全程无黑屏。回转到正常尺寸并确认资料完整，原故障保留。
+2. 同批新盘再验主路径、输入与回退、双向共享开关、存取、冷启动、来源隔离、视频与性能。区分新实测与早期构建的对照。检查 WebKit 沙箱限制与全部第三方许可、通知、对应源和替换方案。未审清不分发。
+3. 独立复核精确的代码、系统目录和初始镜像对，之后才考虑整机压缩及可选离线重建。还要从压缩包在空目录回建，回读每一项并与未启动原件比较；拒绝错误输入、旧工作盘和已存在的输出。不得把派生试盘当作空盘。完整试验及用户明确确认之前，不推送、不动版本标签、不发布。
