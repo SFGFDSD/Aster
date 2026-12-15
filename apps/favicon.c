@@ -245,11 +245,25 @@ void tab_badge(Tab *t, int x, int y, unsigned col) {
         dot(x + 6, y + 6, 2.5, t->quiet ? DANGER : ACCENT, 1);
     }
 }
+/* One fixed, isolated world name, not an execution context for the page.
+ * WebKitGTK 2.54 resolves an ad-hoc call by a weak name lookup. In contrast,
+ * a named user script retains its ContentWorld. Keep one inert descriptor
+ * for the UI lifetime so repeated visits can reuse the same identity.
+ * Never register it on a view. Keep the icon collector below asynchronous,
+ * in its own world, separate from the page, the app installer and the menu.
+ * The descriptor contains no view, URL, JS value, icon or document data. */
+static const char tab_world[] = "Aster.TabArtwork";
+static WebKitUserScript *tab_world_anchor;
+
 void favicon_visit(Tab *t) {
     if (t->view && t != &board && browser(t->owner) && !t->error && !t->home && t->has_document) {
+        if (!tab_world_anchor)
+            tab_world_anchor = webkit_user_script_new_for_world(
+                "void 0", WEBKIT_USER_CONTENT_INJECT_TOP_FRAME, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END,
+                tab_world, NULL, NULL);
         Request *r = g_new(Request, 1);
         *r = (Request){t, t->seq, t->nav, -1, ++t->badge_ticket};
-        webkit_web_view_call_async_javascript_function(t->view, collect, -1, NULL, "Aster.TabArtwork", NULL,
+        webkit_web_view_call_async_javascript_function(t->view, collect, -1, NULL, tab_world, NULL,
                                                        NULL, tab_received, r);
         return;
     }
