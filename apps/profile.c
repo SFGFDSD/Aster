@@ -26,18 +26,35 @@ int profile_bytes(void *unused, int n, const void *s, int m, const void *t) {
     int c = n && m ? memcmp(s, t, MIN(n, m)) : 0;
     return c ? c : n - m;
 }
-static int database(const char *path) {
-    sqlite3 *db = NULL;
+static int verify_db(sqlite3 *db) {
     sqlite3_stmt *s = NULL;
-    int ok = sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, NULL) == SQLITE_OK;
-    if (ok) {
-        sqlite3_create_collation(db, "IDBKEY", SQLITE_UTF8, NULL, profile_bytes);
-        sqlite3_db_config(db, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, NULL);
-        ok = sqlite3_prepare_v2(db, "PRAGMA quick_check(1)", -1, &s, NULL) == SQLITE_OK &&
+    sqlite3_create_collation(db, "IDBKEY", SQLITE_UTF8, NULL, profile_bytes);
+    sqlite3_db_config(db, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, NULL);
+    int ok = sqlite3_prepare_v2(db, "PRAGMA quick_check(1)", -1, &s, NULL) == SQLITE_OK &&
              sqlite3_step(s) == SQLITE_ROW && sqlite3_column_type(s, 0) == SQLITE_TEXT &&
              !strcmp((const char *)sqlite3_column_text(s, 0), "ok");
-    }
     sqlite3_finalize(s);
+    return ok;
+}
+static int database(const char *path) {
+    sqlite3 *db = NULL;
+    int ok = sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, NULL) == SQLITE_OK &&
+             verify_db(db);
+    sqlite3_close(db);
+    if (ok)
+        return 1;
+    /* A hard power cut during a libsoup cookie transaction can leave a hot
+     * rollback journal (Cookies.sqlite-journal). SQLite must roll that back
+     * before the database can be read, and a read-only connection cannot
+     * write the recovery, so it would fail forever with "attempt to write a
+     * readonly database" and every boot would refuse ordinary pages. Reopen
+     * read-write (never create, never import, never repair tables ourselves):
+     * SQLite applies its own documented crash recovery, then quick_check
+     * still has to pass or admission is refused. */
+    ok = sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX, NULL) == SQLITE_OK &&
+         verify_db(db);
+    if (ok && diagnostics)
+        fprintf(stderr, "[profile] recovered journal %s\n", path);
     sqlite3_close(db);
     return ok;
 }

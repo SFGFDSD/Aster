@@ -30,7 +30,7 @@ from verify import profile, inspect
 from provenance import inventory
 
 R = Path(__file__).resolve().parents[1]
-NAME = "Aster-0.12.0-"
+NAME = "Aster-0.12.1-"
 BASE_TIME = 1797033600
 DOCS = (
     "START.txt DEV12.md IMAGE.sha256 SYSTEM.id PRISM.md BUILD.md BASE08.id TRANSFER.md GUIDE.md "
@@ -81,7 +81,7 @@ def check_pair(folder):
 def vm(folder, tmp, out):
     require_machine_clearance(IMAGE, CONFIG)
     check_pair(folder)
-    root = tmp / "Aster-0.12.0"
+    root = tmp / "Aster-0.12.1"
     common(root)
     for n in ("Aster.vdi", "Aster.vbox"):
         copy(folder / n, root / n)
