@@ -1,4 +1,4 @@
-# Aster 0.12.1 · 夜航
+# Aster 0.12.2 · 夜航
 
 **从 BIOS 启动的实验性 x86-64 中文桌面操作系统。** Aster 有自己的引导器、内核、驱动、PrismFS 文件系统和中文桌面。它用部分 Linux x86-64 用户态 ABI 运行 WebKitGTK、GTK 与 GStreamer 等组件，启动盘不包含 Linux 内核。网页由 WebKitGTK 渲染，媒体播放使用 GStreamer 等组件，原生桌面不依赖浏览器来显示。
 
@@ -10,7 +10,7 @@
 
 ## 启动虚拟机
 
-若本仓库已提供预编译版本，在仓库的 **Releases → Assets** 下找 `Aster-0.12.1-VirtualBox.7z`。**Code → Download ZIP** 和 Release 自动附带的 **Source code** 都是源代码，不是可启动磁盘。如果没有镜像附件，可以[自行构建](docs/BUILD.md)。
+若本仓库已提供预编译版本，在仓库的 **Releases → Assets** 下找 `Aster-0.12.2-VirtualBox.7z`。**Code → Download ZIP** 和 Release 自动附带的 **Source code** 都是源代码，不是可启动磁盘。如果没有镜像附件，可以[自行构建](docs/BUILD.md)。
 
 1. 使用已开启 Intel VT-x 或 AMD-V 的 x86-64 电脑，安装 VirtualBox 7.x。给虚拟机目录预留至少 1 GiB 磁盘空间。
 2. 把 `.7z` **完整解压**到可写目录，保留 `Aster.vbox` 和 `Aster.vdi` 的相对位置。
@@ -68,5 +68,5 @@ python3 tools/verify.py "$WORK/Aster.vdi" --clean --vm "$WORK/Aster.vbox" --syst
 
 ## 文件与许可
 
-- [发行说明](https://github.com/SFGFDSD/Aster/releases/tag/v0.12.1) · [首次登记前的 VDI 与配置校验值](docs/IMAGE.sha256) · [固定系统区指纹](docs/SYSTEM.id) · [盘内文件清单](docs/CONTENTS.tsv)。这些是完整性校验，不是数字签名。
+- [发行说明](https://github.com/SFGFDSD/Aster/releases/tag/v0.12.2) · [首次登记前的 VDI 与配置校验值](docs/IMAGE.sha256) · [固定系统区指纹](docs/SYSTEM.id) · [盘内文件清单](docs/CONTENTS.tsv)。这些是完整性校验，不是数字签名。
 - 本仓库包含 Aster 项目源码和 lwIP，不包含整块 VDI、全部 Debian 组件源码或用户数据。第三方组件各自适用其原许可，详见[版本及许可说明](third-party/README.md)。不要把仓库可见性当成对全部代码及镜像的统一授权。
