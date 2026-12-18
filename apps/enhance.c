@@ -233,6 +233,12 @@ static Override *find(Override *rules, const char *uri) {
 static int wants_dark(void) {
     return opt.theme ? opt.theme == 2 : !cfg.light;
 }
+/* Ordinary browser tabs and installed web app windows share every module.
+ * Board, media, file views and other window kinds stay excluded. Private
+ * browser windows keep their temporary per-window overrides. */
+static int addon_window(int id) {
+    return browser(id) || (inner(id) && windows[id].app >= 0);
+}
 /* Native preference is global to this GTK display. Per-origin choices change
  * only our optional modules; never flip another tab's matchMedia result. */
 static int choice(Tab *t, const char *uri, int module) {
@@ -248,7 +254,7 @@ static int choice(Tab *t, const char *uri, int module) {
 static void update_all(void) {
     for (int i = 0; i < MAXTABS; i++) {
         Tab *t = tabs + i;
-        if (t->seq && t->view && !t->home && browser(t->owner))
+        if (t->seq && t->view && !t->home && addon_window(t->owner))
             addon_sync(t, webkit_web_view_get_uri(t->view), 1);
     }
     dirty = 1;
@@ -364,7 +370,7 @@ static void read_result(GObject *view, GAsyncResult *result, gpointer unused) {
     g_clear_object(&v);
 }
 void addon_sync(Tab *t, const char *uri, int live) {
-    if (!t || !t->view || t == &board || !browser(t->owner))
+    if (!t || !t->view || t == &board || !addon_window(t->owner))
         return;
     WebKitUserContentManager *m = webkit_web_view_get_user_content_manager(t->view);
     WebKitSettings *s = webkit_web_view_get_settings(t->view);
@@ -433,7 +439,7 @@ void addon_close(int id) {
         g_clear_pointer(&temporary[id], g_free);
 }
 static int eligible(Tab *t) {
-    return t && t->view && browser(t->owner) && !t->home && !t->error && !t->loading && t->has_document &&
+    return t && t->view && addon_window(t->owner) && !t->home && !t->error && !t->loading && t->has_document &&
            valid_url(t->uri, 0) && same_origin(t->uri, webkit_web_view_get_uri(t->view));
 }
 void addon_menu(Tab *t) {
@@ -586,14 +592,14 @@ static void details(int x, int y, int w, int height) {
     static const char *lines[][8] = {
         {"Dark Reader  4.9.135  ·  npm  /  MIT", "网页配色决定网站收到的深浅偏好。",
          "「随深色」仅在网页偏好为深色时运行。", "「常开」也为写死白底的网页动态配色。",
-         "作用范围：浏览器的 HTTP(S) 顶层 HTML。", "跨域读取受 CORS 限制，不带凭据。",
+         "作用范围：浏览器与网页应用的 HTTP(S) 顶层页。", "跨域读取受 CORS 限制，不带凭据。",
          "不使用扩展后台或云同步。", "显示异常？点网址左侧图标暂停本站暗色。"},
         {"AdGuard 基础精简版 + 中文版  ·  GPLv3", "含 EasyList 和 EasyList China 的可转换规则。",
          "「拦请求」用 WebKit 过滤页面内的资源。", "「含隐藏」再用顶层样式隐藏部分广告位。",
          "不拦主页面，不执行规则里的外部脚本。", "不含高级语法，不等同于完整 AdGuard。",
          "规则随系统提供，不在后台更新。", "页面不完整？暂停本站过滤，保存输入再按 F5。"},
         {"Aster Reading  1  ·  本机样式包", "只改变正文段落、列表和引用的排版。",
-         "不替换网站字体，不改变图片和视频尺寸。", "作用范围：浏览器的 HTTP(S) 顶层页面。",
+         "不替换网站字体，不改变图片和视频尺寸。", "作用范围：浏览器与网页应用的顶层页面。",
          "不运行脚本，不读取文件或网站资料。", "移除会清除此项的站点例外。",
          "内置原件保留在系统卷，随时可以装回。", "位置：/system/browse/reading"}};
     button(S_ADDON, 63, "返回增强", x + w - 102, y - 47, 102, 33, 0);
@@ -697,7 +703,7 @@ void addon_paint(int x, int y, int w, int height) {
                 i == 2 ? 2 : 3);
     }
     label(broken ? "网页偏好校验失败 · 原文件保留，暂不可修改"
-                 : "点名称查看详情 · 网址左侧可设本站例外 · 仅浏览器网络页",
+                 : "点名称查看详情 · 网址左侧或应用菜单可设本站例外 · 浏览器与网页应用均生效",
           x, top + 3 * step + 14, w, 12, 0, broken ? DANGER : DIM, -1);
 }
 void addon_home(void) {

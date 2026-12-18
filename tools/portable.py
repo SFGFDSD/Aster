@@ -31,7 +31,7 @@ from materialize import (
     BLOCK,
 )
 
-TITLE = "Aster-0.12.1"
+TITLE = "Aster-0.12.2"
 CHUNK = 4 << 20
 TIME = (2026, 12, 12, 0, 0, 0)
 HERE = Path(__file__).resolve().parent

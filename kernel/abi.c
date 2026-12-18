@@ -400,7 +400,7 @@ static i64 invoke(Frame *r) {
             memset(x, 0, sizeof *x);
             cpy(x->sysname, "Aster", 65);
             cpy(x->nodename, "aster", 65);
-            cpy(x->release, "0.12.1", 65);
+            cpy(x->release, "0.12.2", 65);
             cpy(x->version, "Aster / AMD64 application ABI", 65);
             cpy(x->machine, "x86_64", 65);
             return 0;

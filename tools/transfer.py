@@ -49,9 +49,9 @@ def current_release(d):
     tag,n,base=struct.unpack_from('<8sII',d.at(INDEX))
     check(tag == b'ASTERFS3' and 0<n<=3968 and INDEX+n<base,'invalid system area')
     found=[(at,size) for name,at,size,mode,_,_ in records(d.at(INDEX+1,n)) if name == b'/system/Release']
-    check(len(found)==1,'expected a fresh 0.12.1 installation')
+    check(len(found)==1,'expected a fresh 0.12.2 installation')
     at,size=found[0]
-    check(INDEX+n<at<base and size==len(b'0.12.1\n') and d.at(at)[:size]==b'0.12.1\n','not an Aster 0.12.1 disk')
+    check(INDEX+n<at<base and size==len(b'0.12.2\n') and d.at(at)[:size]==b'0.12.2\n','not an Aster 0.12.2 disk')
 
 
 def filehash(path):

@@ -94,6 +94,8 @@ WebKitWebContext *profile_open(void);
 WebKitWebsiteDataManager *profile_manager(void);
 int profile_ready(void);
 void profile_watch(void);
+const char *profile_failure(void);
+int profile_repair(char *msg, size_t n);
 
 void watch_menu(WebKitUserContentManager *);
 const char *origin_of(const char *, char [512]);

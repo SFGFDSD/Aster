@@ -441,7 +441,7 @@ void paint_settings(Win *win) {
     if (!ri)
         label("无匹配结果", X + 21, Y + 89, 150, 13, 0, DIM, -1);
     if (H > 544)
-        label("ASTER  /  0.12.1", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
+        label("ASTER  /  0.12.2", X + 25, Y + H - 30, 151, 12, 1, DIM, -1);
     int x = X + 213, y = Y + 73, w = W - 245;
     char b[210];
     label(sections[pg], x, Y + 34, w, 23, 1, INK, -1);
@@ -594,7 +594,7 @@ void paint_settings(Win *win) {
         host_page(x, y, w);
     } else {
         logo(x + 36, y + 45, 49, ACCENT);
-        label("Aster  0.12.1    /    夜航", x + 82, y + 31, w - 95, 23, 1, INK, -1);
+        label("Aster  0.12.2    /    夜航", x + 82, y + 31, w - 95, 23, 1, INK, -1);
         FMT(b, "自研 x86-64 内核   ·   WebKitGTK %u.%u.%u", webkit_get_major_version(),
             webkit_get_minor_version(), webkit_get_micro_version());
         label(b, x + 82, y + 64, w - 95, 13, 0, DIM, -1);

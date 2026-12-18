@@ -1006,6 +1006,7 @@ static void remove_now(int receipt) {
 enum {
     BACK = 1,
     RELOAD,
+    REPAIR,
     PREV,
     NEXT,
     ERASE,
@@ -1061,6 +1062,19 @@ void vault_act(int a, int k) {
     }
     if (working) {
         toast("正在读取或验证，请稍候");
+        return;
+    }
+    if (k == REPAIR) {
+        /* Re-runs the same admission checks as boot. Only genuinely corrupt
+         * SQLite files are renamed into Documents/Backup; nothing is deleted
+         * and the ordinary engine then has to pass the same check again. */
+        char msg[220];
+        int r = profile_repair(msg, sizeof msg);
+        toast(msg);
+        if (diagnostics)
+            fprintf(stderr, "[vault] repair result=%d\n", r);
+        clear_target();
+        fetch_snapshot(); /* retries profile_open() when it failed before */
         return;
     }
     if (k == REPORT && receipt) {
@@ -1261,6 +1275,16 @@ void vault_paint(int x, int y, int w, int h) {
         add_hit(S_VAULT, REPORT, x, y, w, 32);
     }
     y += 40;
+    if (!store_manager) {
+        const char *why = profile_failure();
+        FMT(d, "原因：%s", *why ? why : "未报告");
+        label(d, x, y + 10, w, 12, 0, DANGER, -1);
+        int bw = MIN(220, w);
+        button(S_VAULT, REPAIR, "尝试修复网页资料", x, y + 30, bw, 34, 1);
+        label("复查校验并让 SQLite 回滚；仍损坏的文件改名备份到 Documents/Backup，不删除。", x, y + 78,
+              w, 12, 0, DIM, -1);
+        return;
+    }
     if (!places || working)
         return;
     int sy = y;

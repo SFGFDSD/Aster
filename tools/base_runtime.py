@@ -45,7 +45,7 @@ def update(w):
     a = w / "root/system"
     from embedded import install
     install(w, a)
-    (a / "Release").write_bytes(b"0.12.1\n")
+    (a / "Release").write_bytes(b"0.12.2\n")
     shutil.copyfile(w / "aster", a / "aster")
     (a / "aster").chmod(0o755)
     shutil.copyfile(w / "libgstastersink.so", a / "gst/libgstastersink.so")

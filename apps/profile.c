@@ -1,6 +1,8 @@
 #include "web.h"
 #include <sqlite3.h>
+#include <stdarg.h>
 #include <sys/statfs.h>
+#include <time.h>
 /* One browser profile, distinct from both installed apps and private contexts.
  * Do not give WebKit a temporary store if admission failed. SQLite owns WAL,
  * schema and recovery. This preflight runs before starting its network process. */
@@ -19,6 +21,20 @@ static WebKitWebsiteDataManager *main_store; /* borrowed from long-lived regular
 static int stopping, low, reported;
 static guint pending;
 static guint64 since, last_sync;
+/* Last admission failure, kept for the settings page and the repair button.
+ * Only paths relative to the profile and SQLite result codes are retained:
+ * never cookie values, URLs or page contents. */
+static char failure[200];
+static int failures;
+static void why(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(failure, sizeof failure, fmt, ap);
+    va_end(ap);
+    failures++;
+    if (diagnostics)
+        fprintf(stderr, "[profile] refuse: %s\n", failure);
+}
 /* quick_check checks page structure, not key order. SQLite still needs
  * a named collation to prepare it. This read-only connection never sorts,
  * seeks, changes or reindexes an IDB key. Only WebKit interprets those. */
@@ -36,13 +52,22 @@ static int verify_db(sqlite3 *db) {
     sqlite3_finalize(s);
     return ok;
 }
+static const char *rel(const char *path) {
+    return g_str_has_prefix(path, PROFILE "/") ? path + sizeof(PROFILE) : path;
+}
 static int database(const char *path) {
     sqlite3 *db = NULL;
-    int ok = sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, NULL) == SQLITE_OK &&
-             verify_db(db);
-    sqlite3_close(db);
-    if (ok)
+    int rc = sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, NULL);
+    int ok = rc == SQLITE_OK && verify_db(db);
+    if (ok) {
+        sqlite3_close(db);
         return 1;
+    }
+    int e = db ? sqlite3_errcode(db) : rc;
+    char first[96] = "";
+    if (db && sqlite3_errmsg(db))
+        snprintf(first, sizeof first, "%s", sqlite3_errmsg(db));
+    sqlite3_close(db);
     /* A hard power cut during a libsoup cookie transaction can leave a hot
      * rollback journal (Cookies.sqlite-journal). SQLite must roll that back
      * before the database can be read, and a read-only connection cannot
@@ -51,25 +76,47 @@ static int database(const char *path) {
      * read-write (never create, never import, never repair tables ourselves):
      * SQLite applies its own documented crash recovery, then quick_check
      * still has to pass or admission is refused. */
-    ok = sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX, NULL) == SQLITE_OK &&
-         verify_db(db);
-    if (ok && diagnostics)
-        fprintf(stderr, "[profile] recovered journal %s\n", path);
+    db = NULL;
+    rc = sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX, NULL);
+    ok = rc == SQLITE_OK && verify_db(db);
+    if (ok) {
+        if (diagnostics)
+            fprintf(stderr, "[profile] recovered journal %s\n", path);
+        sqlite3_close(db);
+        return 1;
+    }
+    if (db) {
+        e = sqlite3_errcode(db);
+        if (sqlite3_errmsg(db))
+            snprintf(first, sizeof first, "%s", sqlite3_errmsg(db));
+    }
     sqlite3_close(db);
-    return ok;
+    why("%s: %s (%d)", rel(path), first, e);
+    return 0;
 }
+/* One scan may be invalidated by its own recovery: SQLite deletes a hot
+ * journal (and a stale -wal) while this directory's entries are still being
+ * read from the buffered listing. stat() on the just-removed name then fails
+ * with ENOENT even though the profile is fine. A missing entry is therefore
+ * skipped, not an error; everything else still refuses. */
 static int examine(const char *path, int level) {
-    if (level > 18)
+    if (level > 18) {
+        why("%s: too deep", rel(path));
         return 0;
+    }
     DIR *d = opendir(path);
-    if (!d)
+    if (!d) {
+        why("%s: cannot open (%d)", rel(path), errno);
         return 0;
+    }
     int ok = 1;
     while (ok) {
         errno = 0;
         struct dirent *e = readdir(d);
         if (!e) {
             ok = !errno;
+            if (!ok)
+                why("%s: listing failed (%d)", rel(path), errno);
             break;
         }
         const char *s = e->d_name;
@@ -77,16 +124,25 @@ static int examine(const char *path, int level) {
             continue;
         char p[512];
         struct stat st;
-        if (FMT(p, "%s/%s", path, s) >= sizeof p || stat(p, &st)) {
+        if (FMT(p, "%s/%s", path, s) >= sizeof p) {
+            why("%s: path too long", rel(path));
+            ok = 0;
+            break;
+        }
+        if (stat(p, &st)) {
+            if (errno == ENOENT)
+                continue; /* removed by our own SQLite recovery moments ago */
+            why("%s: stat failed (%d)", rel(p), errno);
             ok = 0;
             break;
         }
         if (S_ISDIR(st.st_mode))
             ok = examine(p, level + 1);
-        else if (!S_ISREG(st.st_mode))
+        else if (!S_ISREG(st.st_mode)) {
+            why("%s: not a regular file", rel(p));
             ok = 0;
-        else if (EQ(p, NETWORK) || EQ(s, "IndexedDB.sqlite3") || g_str_has_suffix(s, ".localstorage"))
-            ok = st.st_size >= 512 && database(p);
+        } else if (EQ(p, NETWORK) || EQ(s, "IndexedDB.sqlite3") || g_str_has_suffix(s, ".localstorage"))
+            ok = database(p); /* a zero-length file is a valid empty SQLite db */
     }
     closedir(d);
     return ok;
@@ -111,11 +167,17 @@ WebKitWebContext *profile_open(void) {
     const char *dirs[] = {PROFILE, PRIMARY, IDBS, DOM, CACHE, HTTP_CACHE};
     for (int i = 0; i < COUNT(dirs); i++) {
         struct stat st;
-        if ((mkdir(dirs[i], 0700) && errno != EEXIST) || stat(dirs[i], &st) || !S_ISDIR(st.st_mode))
+        if ((mkdir(dirs[i], 0700) && errno != EEXIST) || stat(dirs[i], &st) || !S_ISDIR(st.st_mode)) {
+            why("%s: directory unavailable (%d)", rel(dirs[i]), errno);
             goto failed;
+        }
     }
-    if (!examine(PROFILE, 0) || !commit())
+    if (!examine(PROFILE, 0))
         goto failed;
+    if (!commit()) {
+        why("commit failed");
+        goto failed;
+    }
     WebKitWebsiteDataManager *m = webkit_website_data_manager_new(
         "base-data-directory", PRIMARY, "base-cache-directory", CACHE, "indexeddb-directory", IDBS,
         "disk-cache-directory", HTTP_CACHE, "local-storage-directory", DOM, "origin-storage-ratio",
@@ -144,8 +206,133 @@ WebKitWebContext *profile_open(void) {
         fprintf(stderr, "[profile] checked ordinary / persistent, cookie=sqlite http-cache=volatile\n");
     return c;
 failed:
-    toast("网页资料未通过校验 · 已暂停打开，不会替换为空库。请备份个人卷");
+    toast("网页资料未通过校验 · 已暂停打开，不会替换为空库；可在 设置 → 网站资料 查看原因并尝试修复");
     return NULL;
+}
+const char *profile_failure(void) {
+    return failure;
+}
+static int move_aside(const char *path, const char *dir, int *moved) {
+    const char *relpath = rel(path);
+    char name[200];
+    size_t n = 0;
+    for (const char *s = relpath; *s && n + 1 < sizeof name; s++)
+        name[n++] = *s == '/' ? '_' : *s;
+    name[n] = 0;
+    char dest[512];
+    if (FMT(dest, "%s/%s", dir, name) >= (int)sizeof dest)
+        return 0;
+    int ok = rename(path, dest) == 0;
+    if (ok && moved)
+        (*moved)++;
+    return ok;
+}
+/* A genuinely corrupt SQLite file cannot be rolled back by SQLite itself.
+ * Keep the original bytes in a normal user folder and let the engine create a
+ * fresh file on the next visit. Nothing is deleted, nothing is fabricated. */
+static int repair_scan(const char *path, int level, const char *dir, int *moved) {
+    if (level > 18)
+        return 0;
+    DIR *d = opendir(path);
+    if (!d)
+        return 0;
+    int ok = 1;
+    while (ok) {
+        errno = 0;
+        struct dirent *e = readdir(d);
+        if (!e) {
+            ok = !errno;
+            break;
+        }
+        const char *s = e->d_name;
+        if (EQ(s, ".") || EQ(s, ".."))
+            continue;
+        char p[512];
+        struct stat st;
+        if (FMT(p, "%s/%s", path, s) >= (int)sizeof p || stat(p, &st)) {
+            if (errno != ENOENT)
+                ok = 0;
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            ok = repair_scan(p, level + 1, dir, moved);
+            continue;
+        }
+        if (!S_ISREG(st.st_mode))
+            continue;
+        if (!(EQ(p, NETWORK) || EQ(s, "IndexedDB.sqlite3") || g_str_has_suffix(s, ".localstorage")))
+            continue;
+        if (database(p))
+            continue;
+        /* Quarantine the file and its WAL/journal companions together. */
+        static const char *tails[] = {"", "-wal", "-shm", "-journal"};
+        for (int i = 0; i < COUNT(tails); i++) {
+            char q[512];
+            struct stat qs;
+            if (FMT(q, "%s%s", p, tails[i]) >= (int)sizeof q || stat(q, &qs) || !S_ISREG(qs.st_mode))
+                continue;
+            if (!move_aside(q, dir, moved))
+                ok = 0;
+        }
+    }
+    closedir(d);
+    return ok;
+}
+/* User-invoked from 设置 → 网站资料. Returns 1 when the profile already
+ * passes, 2 when corrupt files were moved aside and it now passes, 0 with a
+ * reason in msg. Idempotent: a second press just re-checks. */
+int profile_repair(char *msg, size_t n) {
+    if (hw.fs_health) {
+        snprintf(msg, n, "个人卷只读 · 请先备份并离线恢复");
+        return 0;
+    }
+    if (scarce()) {
+        snprintf(msg, n, "网页存储不足 · 请留出 2 MiB 和 20 个条目");
+        return 0;
+    }
+    failures = 0;
+    failure[0] = 0;
+    const char *dirs[] = {PROFILE, PRIMARY, IDBS, DOM, CACHE, HTTP_CACHE};
+    for (int i = 0; i < COUNT(dirs); i++) {
+        struct stat st;
+        if ((mkdir(dirs[i], 0700) && errno != EEXIST) || stat(dirs[i], &st) || !S_ISDIR(st.st_mode)) {
+            snprintf(msg, n, "目录不可用 · %s", rel(dirs[i]));
+            return 0;
+        }
+    }
+    if (examine(PROFILE, 0) && commit()) {
+        if (diagnostics)
+            fprintf(stderr, "[profile] repair: already valid\n");
+        snprintf(msg, n, "网页资料已通过校验 · 无需修复");
+        return 1;
+    }
+    char dir[256], stampname[48];
+    FMT(stampname, "WebProfile-%ld", (long)time(NULL));
+    FMT(dir, DOCS "/Backup/%s", stampname);
+    int moved = 0;
+    mkdir(DOCS "/Backup", 0700);
+    if (mkdir(dir, 0700) && errno != EEXIST) {
+        snprintf(msg, n, "无法创建备份目录 · 未更改任何资料");
+        return 0;
+    }
+    repair_scan(PROFILE, 0, dir, &moved);
+    failures = 0;
+    failure[0] = 0;
+    if (!examine(PROFILE, 0) || !commit()) {
+        const char *why2 = failure[0] ? failure : "未知原因";
+        if (moved)
+            snprintf(msg, n, "仍有资料未通过校验 · 已备份 %d 个文件，原因：%s", moved, why2);
+        else
+            snprintf(msg, n, "未找到可备份的损坏文件 · %s", why2);
+        return 0;
+    }
+    if (diagnostics)
+        fprintf(stderr, "[profile] repair: moved=%d backup=%s valid=1\n", moved, dir);
+    if (moved)
+        snprintf(msg, n, "已备份 %d 个损坏文件到 Documents/Backup/%s · 网页资料已恢复", moved, stampname);
+    else
+        snprintf(msg, n, "网页资料已恢复");
+    return 2;
 }
 /* Fetch serialises a request through the network store. It is not itself a
  * flush or a promise of JS transaction completion. Give queued SQLite writes a
